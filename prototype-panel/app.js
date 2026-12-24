@@ -103,12 +103,16 @@ const iso = (d) => d.toISOString().slice(0,10);
 const addDays = (d,n) => { const x=new Date(d); x.setDate(x.getDate()+n); return x; };
 
 let users = [
-  { id:'u1', username:'root@continent', role:'super_admin', status:'active', created: iso(addDays(now,-90)), expiry: null, parent:null, canCreateSub:true },
-  { id:'u2', username:'admin@serveur', role:'admin', status:'active', created: iso(addDays(now,-60)), expiry: iso(addDays(now,25)), parent:'u1', canCreateSub:false },
-  { id:'u3', username:'mouga@exemple', role:'reseller', status:'active', created: iso(addDays(now,-30)), expiry: iso(addDays(now,5)), parent:'u2', canCreateSub:false },
-  { id:'u4', username:'revendeur@monservice', role:'reseller', status:'active', created: iso(addDays(now,-20)), expiry: iso(addDays(now,20)), parent:'u1', canCreateSub:true },
-  { id:'u5', username:'sous@exemple', role:'sub_reseller', status:'active', created: iso(addDays(now,-10)), expiry: iso(addDays(now,6)), parent:'u4', canCreateSub:false },
+  { id:'u1', username:'root@continent', role:'super_admin', status:'active', created: iso(addDays(now,-90)), expiry: null, parent:null, canCreateSub:true, quotaGB:null, usedGB:0 },
+  { id:'u2', username:'admin@serveur', role:'admin', status:'active', created: iso(addDays(now,-60)), expiry: iso(addDays(now,25)), parent:'u1', canCreateSub:false, quotaGB:1000, usedGB:320 },
+  { id:'u3', username:'mouga@exemple', role:'reseller', status:'active', created: iso(addDays(now,-30)), expiry: iso(addDays(now,5)), parent:'u2', canCreateSub:false, quotaGB:500, usedGB:180 },
+  { id:'u4', username:'revendeur@monservice', role:'reseller', status:'active', created: iso(addDays(now,-20)), expiry: iso(addDays(now,20)), parent:'u1', canCreateSub:true, quotaGB:800, usedGB:210 },
+  { id:'u5', username:'sous@exemple', role:'sub_reseller', status:'active', created: iso(addDays(now,-10)), expiry: iso(addDays(now,6)), parent:'u4', canCreateSub:false, quotaGB:200, usedGB:45 },
 ];
+const parentQuota = (u) => {
+  if(!u || u.role==='super_admin' || !u.quotaGB) return { allocated:u?.quotaGB ?? null, used:u?.usedGB ?? 0, remaining: u?.quotaGB ? u.quotaGB - (u.usedGB||0) : null };
+  return { allocated:u.quotaGB, used:u.usedGB||0, remaining: u.quotaGB - (u.usedGB||0) };
+};
 let clients = [
   { id:'c1', username:'client1@exemple', config:'ORANGE PREMIUM', created: iso(addDays(now,-10)), expiry: iso(addDays(now,20)), status:'active', createdBy:'u3', quotaGB:50, usedGB:12.4, uuid:'22f5a909-37d9-4174-aa54-1e503ad7e523' },
   { id:'c2', username:'client2@exemple', config:'MTN UNLIMITED', created: iso(addDays(now,-25)), expiry: iso(addDays(now,5)), status:'active', createdBy:'u3', quotaGB:30, usedGB:28.1, uuid:'a1b2c3d4-e5f6-7890-abcd-ef1234567890' },
@@ -146,13 +150,13 @@ function validateUsername(u){
 }
 function validatePassword(p){ return (!p || p.length < 6) ? t('min6') : ''; }
 
-/* ---------- Toast ---------- */
+/* ---------- Toast (semantic: success=green, error=red, warning=amber) ---------- */
 function toast(msg, type='success'){
   const el = document.createElement('div');
   el.className = `toast ${type}`;
   el.innerHTML = `<div>${esc(msg)}</div>`;
   $('#toast-root').appendChild(el);
-  setTimeout(()=> el.remove(), 3600);
+  setTimeout(()=>{ el.classList.add('leaving'); setTimeout(()=> el.remove(), 220); }, 3600);
 }
 
 /* ---------- Modal ---------- */
@@ -206,11 +210,28 @@ let sessionLeft = 3600;
 setInterval(()=>{ sessionLeft = Math.max(0, sessionLeft-1); const el=$('#session-timer'); if(el) el.textContent = `${String(Math.floor(sessionLeft/60)).padStart(2,'0')}:${String(sessionLeft%60).padStart(2,'0')}`; if(sessionLeft===0) location.hash='#/session-expired'; }, 1000);
 ['click','keydown','mousemove'].forEach(ev=> document.addEventListener(ev, ()=>{ sessionLeft = 3600; }, {passive:true}));
 
-/* ---------- Offline ---------- */
+/* ---------- Offline continuity: preserve session/drafts, block ops, auto-resume, no duplicates ---------- */
+let offlineOverlayShown = false;
 function updateOffline(){
   const off = !navigator.onLine;
   $('#offline-banner').hidden = !off;
   $('#offline-banner').textContent = t('offline');
+  if(off && !offlineOverlayShown){
+    offlineOverlayShown = true;
+    const ov = document.createElement('div');
+    ov.className = 'offline-overlay'; ov.id = 'offline-overlay';
+    ov.innerHTML = `<div class="offline-card"><h2>⚠ ${t('offlineShort')}</h2><p class="muted">${t('offline')}</p><div style="display:flex;justify-content:center;margin:14px 0"><span class="spinner amber"></span></div><p class="muted" style="font-size:12px">${t('session')}: ${t('active')} — ${t('online')} → auto</p></div>`;
+    document.body.appendChild(ov);
+    // Block server ops while offline (prototype: disable primary buttons)
+    $$('.btn.primary').forEach(b=> b.disabled = true);
+  } else if(!off && offlineOverlayShown){
+    offlineOverlayShown = false;
+    const ov = $('#offline-overlay'); if(ov) ov.remove();
+    $$('.btn.primary').forEach(b=> b.disabled = false);
+    toast(t('online') + ' — ' + t('session') + ' ✓', 'success');
+    // Session verification + sync simulation (idempotency: no duplicate creation)
+    setTimeout(()=> render(), 400);
+  }
 }
 window.addEventListener('online', updateOffline);
 window.addEventListener('offline', updateOffline);
@@ -310,23 +331,67 @@ function pageDashboard(){
     </div>
   </div>`;
 }
+let clientFilter = { q:'', config:'', creator:'', status:'', sort:'expiry', page:1, per:5 };
 function pageClients(){
   const u = currentUser();
-  const visible = isSuper() ? clients : clients.filter(c=>c.createdBy===u.id);
+  let visible = isSuper() ? [...clients] : clients.filter(c=>c.createdBy===u.id);
+  const q = clientFilter.q.toLowerCase();
+  if(q) visible = visible.filter(c=> c.username.toLowerCase().includes(q) || c.config.toLowerCase().includes(q) || (users.find(x=>x.id===c.createdBy)?.username||'').toLowerCase().includes(q));
+  if(clientFilter.config) visible = visible.filter(c=>c.config===clientFilter.config);
+  if(clientFilter.creator) visible = visible.filter(c=>c.createdBy===clientFilter.creator);
+  if(clientFilter.status) visible = visible.filter(c=>c.status===clientFilter.status);
+  visible.sort((a,b)=> clientFilter.sort==='expiry' ? a.expiry.localeCompare(b.expiry) : a.username.localeCompare(b.username));
+  const totalPages = Math.max(1, Math.ceil(visible.length / clientFilter.per));
+  clientFilter.page = Math.min(clientFilter.page, totalPages);
+  const pageItems = visible.slice((clientFilter.page-1)*clientFilter.per, clientFilter.page*clientFilter.per);
+  const pq = parentQuota(u);
   return `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h1 style="margin:0">${t('clients')}</h1><button class="btn primary" id="btn-create-client">+ ${t('create')}</button></div>
-  <p class="muted">${t('hierarchy')}: ${esc(u.username)} — ${roleLabel(u.role)}</p>
-  <div class="card" style="margin-top:12px"><div class="table-wrap"><table>
-    <thead><tr><th>${t('username')}</th><th>${t('configName')}</th><th>${t('created')}</th><th>${t('expiry')}</th><th>${t('daysLeft')}</th><th>${t('status')}</th><th>${t('actions')}</th></tr></thead>
-    <tbody>${visible.map(c=>{
+  <p class="muted">${t('hierarchy')}: ${esc(u.username)} — ${roleLabel(u.role)} ${pq.remaining!==null?`• ${t('remaining')}: ${pq.remaining} GB / ${pq.allocated} GB`:''}</p>
+  <div class="card" style="margin-top:12px">
+    <div class="filters">
+      <input class="input" id="f-q" placeholder="${t('search')} (username, config, creator)" value="${esc(clientFilter.q)}">
+      <select class="input" id="f-config"><option value="">${t('configName')}: ${t('all')||'All'}</option>${configs.map(c=>`<option value="${esc(c.name)}" ${clientFilter.config===c.name?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
+      <select class="input" id="f-creator"><option value="">${t('parent')}: All</option>${users.map(x=>`<option value="${x.id}" ${clientFilter.creator===x.id?'selected':''}>${esc(x.username)}</option>`).join('')}</select>
+      <select class="input" id="f-status"><option value="">${t('status')}: All</option><option value="active" ${clientFilter.status==='active'?'selected':''}>${t('active')}</option><option value="suspended" ${clientFilter.status==='suspended'?'selected':''}>${t('suspended')}</option><option value="expired" ${clientFilter.status==='expired'?'selected':''}>${t('expired')}</option></select>
+      <button class="btn" id="f-reset">${t('cancel')}</button>
+    </div>
+    <div class="table-wrap"><table>
+    <thead><tr><th>${t('username')}</th><th>${t('configName')}</th><th>${t('expiry')}</th><th>${t('daysLeft')}</th><th>${t('status')}</th><th>${t('actions')}</th></tr></thead>
+    <tbody>${pageItems.map(c=>{
       const d = daysLeft(c.expiry); const r = canRenew(c,u);
-      return `<tr><td><strong>${esc(c.username)}</strong><div class="muted" style="font-size:12px">${esc(c.uuid.slice(0,8))}…</div></td>
-      <td>${esc(c.config)}</td><td>${fmtDate(c.created)}</td><td>${fmtDate(c.expiry)}</td><td>${d===null?'—':d}</td><td>${statusBadge(c.status)}</td>
+      const warn = d!==null && d<=7 && d>=0;
+      return `<tr><td><strong>${esc(c.username)}</strong><div class="muted" style="font-size:12px">${esc(c.uuid.slice(0,8))}… • ${c.usedGB}/${c.quotaGB} GB</div></td>
+      <td>${esc(c.config)}</td><td>${fmtDate(c.expiry)}</td><td>${d===null?'—':d} ${warn?`<span class="badge amber">⚠</span>`:''}</td><td>${statusBadge(c.status)}</td>
       <td><div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="btn" data-renew="${c.id}" ${r.ok?'':'disabled title="'+esc(r.reason)+'"'}>${t('renew')}</button>
-        <button class="btn" data-view="${c.id}">${t('edit')}</button>
+        <button class="btn" data-detail="${c.id}">${t('edit')}</button>
+        <button class="btn ${r.ok?'success':'warning'}" data-renew="${c.id}" ${r.ok?'':'disabled title="'+esc(r.reason)+'"'}>${t('renew')}</button>
         <button class="btn danger" data-del="${c.id}">${t('delete')}</button>
       </div><div class="muted" style="font-size:12px;margin-top:4px">${esc(r.reason)}</div></td></tr>`;
-    }).join('')}</tbody></table></div></div>`;
+    }).join('') || `<tr><td colspan="6" class="muted">—</td></tr>`}</tbody></table></div>
+    <div class="pagination"><button class="btn" id="pg-prev" ${clientFilter.page<=1?'disabled':''}>‹</button><span class="muted">${clientFilter.page} / ${totalPages} (${visible.length})</span><button class="btn" id="pg-next" ${clientFilter.page>=totalPages?'disabled':''}>›</button></div>
+  </div>
+  <div class="grid cols2" style="margin-top:12px">${pageItems.map(c=>`<div class="card client-card" data-detail="${c.id}"><div style="display:flex;justify-content:space-between"><strong>${esc(c.username)}</strong>${statusBadge(c.status)}</div><div class="muted" style="margin-top:6px">${esc(c.config)} • ${fmtDate(c.expiry)} • ${c.usedGB}/${c.quotaGB} GB</div><div class="bar" style="margin-top:8px"><span style="width:${Math.min(100,c.usedGB/c.quotaGB*100)}%"></span></div></div>`).join('')}</div>`;
+}
+let userFilter = { q:'', role:'', status:'', page:1, per:5 };
+function userTable(list){
+  let visible = [...list];
+  const q = userFilter.q.toLowerCase();
+  if(q) visible = visible.filter(x=> x.username.toLowerCase().includes(q));
+  if(userFilter.role) visible = visible.filter(x=>x.role===userFilter.role);
+  if(userFilter.status) visible = visible.filter(x=>x.status===userFilter.status);
+  const totalPages = Math.max(1, Math.ceil(visible.length / userFilter.per));
+  userFilter.page = Math.min(userFilter.page, totalPages);
+  const pageItems = visible.slice((userFilter.page-1)*userFilter.per, userFilter.page*userFilter.per);
+  return `<div class="filters">
+    <input class="input" id="uf-q" placeholder="${t('search')} (username)" value="${esc(userFilter.q)}">
+    <select class="input" id="uf-role"><option value="">${t('role')}: All</option><option value="admin" ${userFilter.role==='admin'?'selected':''}>${t('admin')}</option><option value="reseller" ${userFilter.role==='reseller'?'selected':''}>${t('reseller')}</option><option value="sub_reseller" ${userFilter.role==='sub_reseller'?'selected':''}>${t('subReseller')}</option></select>
+    <select class="input" id="uf-status"><option value="">${t('status')}: All</option><option value="active" ${userFilter.status==='active'?'selected':''}>${t('active')}</option><option value="suspended" ${userFilter.status==='suspended'?'selected':''}>${t('suspended')}</option></select>
+    <span class="muted" style="align-self:center">${visible.length}</span>
+    <button class="btn" id="uf-reset">${t('cancel')}</button>
+  </div>
+  <div class="table-wrap"><table><thead><tr><th>${t('username')}</th><th>${t('role')}</th><th>${t('parent')}</th><th>${t('expiry')}</th><th>${t('quota')}</th><th>${t('status')}</th><th>${t('actions')}</th></tr></thead>
+  <tbody>${pageItems.map(a=>{ const p=users.find(x=>x.id===a.parent); return `<tr><td><strong>${esc(a.username)}</strong></td><td>${roleLabel(a.role)}</td><td>${p?esc(p.username):'—'}</td><td>${fmtDate(a.expiry)}</td><td>${a.quotaGB?`${a.usedGB}/${a.quotaGB} GB`:'—'}</td><td>${statusBadge(a.status)}</td><td><button class="btn" data-edit-user="${a.id}">${t('edit')}</button></td></tr>`; }).join('') || `<tr><td colspan="7" class="muted">—</td></tr>`}</tbody></table></div>
+  <div class="pagination"><button class="btn" id="uf-prev" ${userFilter.page<=1?'disabled':''}>‹</button><span class="muted">${userFilter.page} / ${totalPages}</span><button class="btn" id="uf-next" ${userFilter.page>=totalPages?'disabled':''}>›</button></div>`;
 }
 function pageAdmins(){
   const u = currentUser();
@@ -334,8 +399,7 @@ function pageAdmins(){
   const list = users.filter(x=>x.role==='admin');
   return `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h1 style="margin:0">${t('admins')}</h1>${u.role==='super_admin'?`<button class="btn primary" id="btn-create-admin">+ ${t('create')}</button>`:''}</div>
   <p class="muted">${t('adminCanOnlyCreateResellers')}</p>
-  <div class="card" style="margin-top:12px"><div class="table-wrap"><table><thead><tr><th>${t('username')}</th><th>${t('role')}</th><th>${t('status')}</th><th>${t('expiry')}</th><th>${t('actions')}</th></tr></thead>
-  <tbody>${list.map(a=>`<tr><td><strong>${esc(a.username)}</strong></td><td>${roleLabel(a.role)}</td><td>${statusBadge(a.status)}</td><td>${fmtDate(a.expiry)}</td><td><button class="btn" data-edit-user="${a.id}">${t('edit')}</button></td></tr>`).join('') || `<tr><td colspan="5" class="muted">—</td></tr>`}</tbody></table></div></div>`;
+  <div class="card" style="margin-top:12px">${userTable(list)}</div>`;
 }
 function pageResellers(){
   const u = currentUser();
@@ -343,8 +407,7 @@ function pageResellers(){
   const canCreate = u.role==='super_admin' || u.role==='admin' || (u.role==='reseller' && u.canCreateSub);
   return `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h1 style="margin:0">${t('resellers')}</h1>${canCreate?`<button class="btn primary" id="btn-create-reseller">+ ${t('create')}</button>`:''}</div>
   <p class="muted">${t('resellerCannotCreateByDefault')} • ${t('canCreateSub')}: ${u.canCreateSub ? '✓' : '—'} (${t('grantedBySuper')})</p>
-  <div class="card" style="margin-top:12px"><div class="table-wrap"><table><thead><tr><th>${t('username')}</th><th>${t('role')}</th><th>${t('parent')}</th><th>${t('expiry')}</th><th>${t('daysLeft')}</th><th>${t('status')}</th><th>${t('actions')}</th></tr></thead>
-  <tbody>${list.map(r=>{ const p = users.find(x=>x.id===r.parent); const d=daysLeft(r.expiry); return `<tr><td><strong>${esc(r.username)}</strong></td><td>${roleLabel(r.role)}</td><td>${p?esc(p.username):'—'}</td><td>${fmtDate(r.expiry)}</td><td>${d===null?'—':d}</td><td>${statusBadge(r.status)}</td><td><button class="btn" data-edit-user="${r.id}">${t('edit')}</button></td></tr>`; }).join('')}</tbody></table></div></div>`;
+  <div class="card" style="margin-top:12px">${userTable(list)}</div>`;
 }
 function pageConfigs(){
   const u = currentUser();
@@ -365,7 +428,9 @@ function pageConfigs(){
   </div>`;
 }
 function pageQuotas(){
-  return `<h1 style="margin:0">${t('quotas')}</h1><p class="muted">${t('quotaOverview')} — ${t('used')} / ${t('quota')} (GB, octets entiers côté backend)</p>
+  const u = currentUser(); const pq = parentQuota(u);
+  return `<h1 style="margin:0">${t('quotas')}</h1><p class="muted">${t('quotaOverview')} — ${t('used')} / ${t('quota')} (GB, octets entiers côté backend, allocations atomiques)</p>
+  ${pq.remaining!==null?`<div class="card" style="margin-top:12px;border-color:var(--accent)"><h3>${t('quota')} — ${esc(u.username)}</h3><div class="big">${pq.remaining} GB <span class="muted" style="font-size:14px">/ ${pq.allocated} GB</span></div><div class="bar"><span style="width:${Math.min(100,pq.used/pq.allocated*100)}%"></span></div><p class="muted" style="margin-top:8px">${t('used')}: ${pq.used} GB • ${t('remaining')}: ${pq.remaining} GB — ${t('quota')} épuisé = blocage créations, clients existants conservés</p></div>`:''}
   <div class="grid cols2" style="margin-top:12px">${clients.map(c=>`<div class="card"><div style="display:flex;justify-content:space-between"><strong>${esc(c.username)}</strong><span class="muted">${c.usedGB}/${c.quotaGB} GB</span></div><div class="bar" style="margin:10px 0"><span style="width:${Math.min(100,c.usedGB/c.quotaGB*100)}%"></span></div><div class="muted">${t('remaining')}: ${(c.quotaGB-c.usedGB).toFixed(1)} GB • ${t('status')}: ${t(c.status)}</div></div>`).join('')}</div>`;
 }
 function pageStats(){
@@ -375,10 +440,11 @@ function pageStats(){
   </div><div class="card" style="margin-top:12px"><h3>${t('recentActivity')}</h3><p class="muted">• ${fmtDate(addDays(now,-1))} — client2@exemple — ${t('renewalAvailable')}<br>• ${fmtDate(addDays(now,-2))} — mouga@exemple — ${t('active')}</p></div>`;
 }
 function pageSettings(){
+  const u = currentUser();
   return `<h1 style="margin:0">${t('settings')}</h1>
   <div class="grid cols2" style="margin-top:12px">
-    <div class="card"><h3>${t('profile')}</h3><dl class="kv"><dt>${t('username')}</dt><dd>${esc(currentUser().username)}</dd><dt>${t('role')}</dt><dd>${roleLabel(currentUser().role)}</dd><dt>${t('status')}</dt><dd>${t(currentUser().status)}</dd><dt>${t('expiry')}</dt><dd>${fmtDate(currentUser().expiry)}</dd></dl>
-      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="btn-readonly">${t('readOnlyLink')}</button></div>
+    <div class="card"><h3>${t('profile')}</h3><dl class="kv"><dt>${t('username')}</dt><dd>${esc(u.username)}</dd><dt>${t('role')}</dt><dd>${roleLabel(u.role)}</dd><dt>${t('status')}</dt><dd>${t(u.status)}</dd><dt>${t('expiry')}</dt><dd>${fmtDate(u.expiry)}</dd><dt>Panel ID</dt><dd>${esc(u.username)} (hash, jamais en clair)</dd><dt>VPN ID</dt><dd class="muted">voir Clients → profil (stockage sécurisé)</dd></dl>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="btn-readonly">${t('readOnlyLink')}</button><button class="btn warning" id="btn-reset-pass">${t('security')} — Reset</button></div>
     </div>
     <div class="card"><h3>${t('language')} / ${t('theme')}</h3>
       <div class="field">${dropdownHTML('set-lang', t('language'), [{value:'en',label:'EN — English'},{value:'fr',label:'FR — Français'}], LANG)}</div>
@@ -386,6 +452,14 @@ function pageSettings(){
       <button class="btn primary" id="btn-save-settings">${t('save')}</button>
       <p class="hint">${t('antiBrute')}</p>
     </div>
+    ${u.role==='super_admin'?`<div class="card"><h3>Panel — ${t('configs')} (super admin)</h3>
+      <div class="field"><label>Domaine / sous-domaine</label><input class="input" id="panel-domain" value="panel.continent.example"></div>
+      <div class="field"><label>Port</label><input class="input" id="panel-port" value="8443"></div>
+      <div class="field"><label>Chemin</label><input class="input" id="panel-path" value="/"></div>
+      <div class="card" style="background:rgba(251,191,36,.08);border-color:var(--amber);margin:10px 0"><p class="muted" style="margin:0">⚠ ${t('warning')||'Warning'}: nginx / reverse proxy / TLS / firewall / redémarrage contrôlé. Vérification + rollback avant application. Ne jamais rendre le panel inaccessible.</p></div>
+      <button class="btn warning" id="btn-panel-apply">${t('save')}</button>
+      <p class="hint" id="panel-new-url">Nouvelle adresse : https://panel.continent.example:8443/</p>
+    </div>`:''}
     <div class="card"><h3>${t('security')}</h3><p class="muted">${t('session')}: 60:00 • ${t('antiBrute')}</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="sim-expiry">${t('simulateExpiry')}</button><button class="btn" id="sim-404">${t('simulate404')}</button><button class="btn" id="sim-500">${t('simulate500')}</button><button class="btn" id="sim-maint">${t('simulateMaintenance')}</button></div>
     </div>
@@ -442,30 +516,50 @@ function bindPage(route){
   if(route==='clients'){
     const bc = $('#btn-create-client'); if(bc) bc.onclick = openCreateClient;
     $$('[data-renew]').forEach(b=> b.onclick = ()=> openRenew(b.dataset.renew));
-    $$('[data-view]').forEach(b=> b.onclick = ()=> openViewClient(b.dataset.view));
-    $$('[data-del]').forEach(b=> b.onclick = ()=> confirmModal(t('delete'), t('confirmDelete'), ()=>{ clients = clients.filter(c=>c.id!==b.dataset.del); toast(t('deleted')); render(); }));
+    $$('[data-detail]').forEach(b=> b.onclick = ()=> openViewClient(b.dataset.detail));
+    $$('[data-del]').forEach(b=> b.onclick = ()=> confirmModal(t('delete'), t('confirmDelete'), ()=>{ clients = clients.filter(c=>c.id!==b.dataset.del); toast(t('deleted'),'success'); render(); }));
+    const fq=$('#f-q'); if(fq) fq.addEventListener('input', ()=>{ clientFilter.q=fq.value; clientFilter.page=1; clearTimeout(fq._t); fq._t=setTimeout(render,300); });
+    const fc=$('#f-config'); if(fc) fc.onchange=()=>{ clientFilter.config=fc.value; clientFilter.page=1; render(); };
+    const fcr=$('#f-creator'); if(fcr) fcr.onchange=()=>{ clientFilter.creator=fcr.value; clientFilter.page=1; render(); };
+    const fs=$('#f-status'); if(fs) fs.onchange=()=>{ clientFilter.status=fs.value; clientFilter.page=1; render(); };
+    const fr=$('#f-reset'); if(fr) fr.onclick=()=>{ clientFilter={q:'',config:'',creator:'',status:'',sort:'expiry',page:1,per:5}; render(); };
+    const pp=$('#pg-prev'); if(pp) pp.onclick=()=>{ clientFilter.page--; render(); };
+    const pn=$('#pg-next'); if(pn) pn.onclick=()=>{ clientFilter.page++; render(); };
   }
-  if(route==='admins'){ const b=$('#btn-create-admin'); if(b) b.onclick = ()=> openCreateUser('admin'); $$('[data-edit-user]').forEach(x=> x.onclick=()=> openEditUser(x.dataset.editUser)); }
-  if(route==='resellers'){ const b=$('#btn-create-reseller'); if(b) b.onclick = ()=> openCreateUser('reseller'); $$('[data-edit-user]').forEach(x=> x.onclick=()=> openEditUser(x.dataset.editUser)); }
+  if(route==='admins' || route==='resellers'){
+    const b = route==='admins' ? $('#btn-create-admin') : $('#btn-create-reseller');
+    if(b) b.onclick = ()=> openCreateUser(route==='admins'?'admin':'reseller');
+    $$('[data-edit-user]').forEach(x=> x.onclick=()=> openEditUser(x.dataset.editUser));
+    const uq=$('#uf-q'); if(uq) uq.addEventListener('input', ()=>{ userFilter.q=uq.value; userFilter.page=1; clearTimeout(uq._t); uq._t=setTimeout(render,300); });
+    const ur=$('#uf-role'); if(ur) ur.onchange=()=>{ userFilter.role=ur.value; userFilter.page=1; render(); };
+    const us=$('#uf-status'); if(us) us.onchange=()=>{ userFilter.status=us.value; userFilter.page=1; render(); };
+    const urst=$('#uf-reset'); if(urst) urst.onclick=()=>{ userFilter={q:'',role:'',status:'',page:1,per:5}; render(); };
+    const up=$('#uf-prev'); if(up) up.onclick=()=>{ userFilter.page--; render(); };
+    const un=$('#uf-next'); if(un) un.onclick=()=>{ userFilter.page++; render(); };
+  }
   if(route==='configs'){
-    const b=$('#btn-create-config'); if(b) b.onclick = ()=> toast(t('saved'));
-    $$('[data-lock-config]').forEach(x=> x.onclick=()=>{ const c=configs.find(k=>k.id===x.dataset.lockConfig); c.locked=!c.locked; toast(t('saved')); render(); });
-    $$('[data-assign-config]').forEach(x=> x.onclick=()=> toast(t('saved')));
-    $$('[data-edit-config]').forEach(x=> x.onclick=()=> toast(t('saved')));
+    const b=$('#btn-create-config'); if(b) b.onclick = ()=> toast(t('saved'),'success');
+    $$('[data-lock-config]').forEach(x=> x.onclick=()=>{ const c=configs.find(k=>k.id===x.dataset.lockConfig); c.locked=!c.locked; toast(t('saved'),'success'); render(); });
+    $$('[data-assign-config]').forEach(x=> x.onclick=()=> toast(t('saved'),'success'));
+    $$('[data-edit-config]').forEach(x=> x.onclick=()=> toast(t('saved'),'success'));
   }
   if(route==='settings'){
-    $('#btn-save-settings').onclick = ()=>{ LANG = $('#set-lang').value; THEME = $('#set-theme').value; localStorage.setItem('ct_lang',LANG); localStorage.setItem('ct_theme',THEME); applyTheme(); toast(t('saveSettings')); render(); };
+    $('#btn-save-settings').onclick = ()=>{ LANG = $('#set-lang').value; THEME = $('#set-theme').value; localStorage.setItem('ct_lang',LANG); localStorage.setItem('ct_theme',THEME); applyTheme(); toast(t('saveSettings'),'success'); render(); };
     $('#sim-expiry').onclick = ()=> location.hash='#/session-expired';
     $('#sim-404').onclick = ()=> location.hash='#/404';
     $('#sim-500').onclick = ()=> location.hash='#/500';
     $('#sim-maint').onclick = ()=> location.hash='#/maintenance';
-    $('#btn-readonly').onclick = ()=> openModal(t('readOnlyLink'), `<p class="muted">${t('readOnlyLink')}</p><div class="input" style="word-break:break-all">https://panel.example/client/eyJhbGciOi… (hashé, révocable)</div>`, `<button class="btn" id="m-cancel">${t('cancel')}</button><button class="btn primary" id="m-gen">${t('generateLink')}</button><button class="btn danger" id="m-revoke">${t('revokeLink')}</button>`) || ( $('#m-cancel').onclick=closeModal, $('#m-gen').onclick=()=>{toast(t('saved'));closeModal();}, $('#m-revoke').onclick=()=>{toast(t('deleted'));closeModal();} );
+    $('#btn-readonly').onclick = ()=> openModal(t('readOnlyLink'), `<p class="muted">${t('readOnlyLink')}</p><div class="input" style="word-break:break-all">https://panel.example/client/eyJhbGciOi… (hashé, révocable)</div>`, `<button class="btn" id="m-cancel">${t('cancel')}</button><button class="btn primary" id="m-gen">${t('generateLink')}</button><button class="btn danger" id="m-revoke">${t('revokeLink')}</button>`) || ( $('#m-cancel').onclick=closeModal, $('#m-gen').onclick=()=>{toast(t('saved'),'success');closeModal();}, $('#m-revoke').onclick=()=>{toast(t('deleted'),'error');closeModal();} );
+    const rp=$('#btn-reset-pass'); if(rp) rp.onclick=()=> confirmModal(t('security'), t('confirmDelete'), ()=> toast(t('saved'),'success'));
+    const pa=$('#btn-panel-apply'); if(pa) pa.onclick=()=>{ const d=$('#panel-domain').value, p=$('#panel-port').value, ph=$('#panel-path').value; $('#panel-new-url').textContent = `Nouvelle adresse : https://${d}:${p}${ph}`; toast(t('saved'),'success'); };
   }
 }
 
 /* ---------- Modals: clients ---------- */
 function openCreateClient(){
   const u = currentUser();
+  const pq = parentQuota(u);
+  if(pq.remaining!==null && pq.remaining<=0){ toast(t('quota')+' — 0 GB','error'); return; }
   const draft = JSON.parse(localStorage.getItem('ct_draft_client') || '{}');
   const opts = configs.filter(c=> isSuper() || c.assignedTo.includes(u.id)).map(c=>({value:c.id, label:c.name}));
   if(!opts.length){ toast(t('confidential'),'error'); return; }
@@ -514,13 +608,26 @@ function openRenew(clientId){
   };
 }
 function openViewClient(clientId){
-  const c = clients.find(x=>x.id===clientId);
-  openModal(c.username, `<dl class="kv"><dt>${t('configName')}</dt><dd>${esc(c.config)}</dd><dt>${t('created')}</dt><dd>${fmtDate(c.created)}</dd><dt>${t('expiry')}</dt><dd>${fmtDate(c.expiry)}</dd><dt>${t('quota')}</dt><dd>${c.usedGB}/${c.quotaGB} GB</dd><dt>UUID</dt><dd style="word-break:break-all">${esc(c.uuid)}</dd></dl>
-  <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="vc-migrate">${t('migrate')}</button><button class="btn" id="vc-link">${t('readOnlyLink')}</button></div>`,
+  const c = clients.find(x=>x.id===clientId); const u = currentUser();
+  const creator = users.find(x=>x.id===c.createdBy);
+  openModal(c.username, `
+  <div class="detail-grid">
+    <div class="card"><h3>${t('profile')}</h3><dl class="kv"><dt>${t('username')}</dt><dd>${esc(c.username)}</dd><dt>${t('status')}</dt><dd>${statusBadge(c.status)}</dd><dt>${t('created')}</dt><dd>${fmtDate(c.created)}</dd><dt>${t('expiry')}</dt><dd>${fmtDate(c.expiry)} (${daysLeft(c.expiry)??'—'} ${t('days')})</dd><dt>${t('parent')}</dt><dd>${creator?esc(creator.username):'—'}</dd></dl></div>
+    <div class="card"><h3>${t('quota')}</h3><div class="big">${c.usedGB}/${c.quotaGB} GB</div><div class="bar"><span style="width:${Math.min(100,c.usedGB/c.quotaGB*100)}%"></span></div><p class="muted">${t('remaining')}: ${(c.quotaGB-c.usedGB).toFixed(1)} GB • ${t('used')}: ${c.usedGB} GB</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn success" id="vc-addquota">+ ${t('quota')}</button></div></div>
+    <div class="card"><h3>${t('configName')}</h3><p><strong>${esc(c.config)}</strong></p><p class="muted">${t('confidential')}</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="vc-migrate">${t('migrate')}</button></div></div>
+    <div class="card"><h3>VPN ID</h3><p style="word-break:break-all" class="muted">${esc(c.uuid)}</p><p class="muted">Panel ID: hash (jamais en clair) — reset sécurisé uniquement</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="vc-link">${t('readOnlyLink')}</button></div></div>
+  </div>
+  <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn ${c.status==='active'?'warning':'success'}" id="vc-toggle">${c.status==='active'?t('suspend'):t('reactivate')}</button>
+    <button class="btn danger" id="vc-del">${t('delete')}</button>
+  </div>`,
   `<button class="btn" id="vc-close">${t('cancel')}</button>`);
   $('#vc-close').onclick = closeModal;
-  $('#vc-migrate').onclick = ()=> toast(t('saved'));
-  $('#vc-link').onclick = ()=> toast(t('saved'));
+  $('#vc-migrate').onclick = ()=> toast(t('saved'),'success');
+  $('#vc-link').onclick = ()=> toast(t('saved'),'success');
+  $('#vc-addquota').onclick = ()=> toast(t('saved'),'success');
+  $('#vc-toggle').onclick = ()=>{ c.status = c.status==='active'?'suspended':'active'; toast(t('saved'),'success'); closeModal(); render(); };
+  $('#vc-del').onclick = ()=> confirmModal(t('delete'), t('confirmDelete'), ()=>{ clients = clients.filter(x=>x.id!==c.id); toast(t('deleted'),'error'); closeModal(); render(); });
 }
 function openCreateUser(role){
   const u = currentUser();
@@ -544,12 +651,34 @@ function openCreateUser(role){
   };
 }
 function openEditUser(userId){
-  const usr = users.find(x=>x.id===userId);
-  openModal(usr.username, `<dl class="kv"><dt>${t('role')}</dt><dd>${roleLabel(usr.role)}</dd><dt>${t('status')}</dt><dd>${t(usr.status)}</dd><dt>${t('expiry')}</dt><dd>${fmtDate(usr.expiry)}</dd></dl>
-  <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="eu-toggle">${usr.status==='active'?t('suspend'):t('reactivate')}</button></div>`,
-  `<button class="btn" id="eu-close">${t('cancel')}</button>`);
+  const usr = users.find(x=>x.id===userId); const u = currentUser();
+  const superOnly = u.role==='super_admin';
+  openModal(usr.username, `
+  <dl class="kv"><dt>${t('role')}</dt><dd>${roleLabel(usr.role)}</dd><dt>${t('status')}</dt><dd>${t(usr.status)}</dd><dt>${t('expiry')}</dt><dd>${fmtDate(usr.expiry)}</dd><dt>${t('quota')}</dt><dd>${usr.quotaGB?`${usr.usedGB}/${usr.quotaGB} GB`:'—'}</dd></dl>
+  ${superOnly?`<div class="field" style="margin-top:12px">${dropdownHTML('eu-role', t('role'), [{value:'admin',label:t('admin')},{value:'reseller',label:t('reseller')},{value:'sub_reseller',label:t('subReseller')}], usr.role)}</div>
+  <div class="field"><label>${t('quota')} (GB)</label><input class="input" id="eu-quota" type="number" value="${usr.quotaGB||''}"></div>
+  <div class="field"><label>${t('expiry')}</label><input class="input" id="eu-expiry" value="${usr.expiry||''}" placeholder="YYYY-MM-DD"></div>
+  <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="eu-sub" ${usr.canCreateSub?'checked':''}> ${t('canCreateSub')}</label>`:''}
+  <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn ${usr.status==='active'?'warning':'success'}" id="eu-toggle">${usr.status==='active'?t('suspend'):t('reactivate')}</button>
+    <button class="btn warning" id="eu-reset">${t('security')} — Reset</button>
+    ${superOnly?`<button class="btn danger" id="eu-del">${t('delete')}</button>`:''}
+  </div>`,
+  `<button class="btn" id="eu-close">${t('cancel')}</button><button class="btn primary" id="eu-save">${t('save')}</button>`);
+  initDropdowns();
   $('#eu-close').onclick = closeModal;
-  $('#eu-toggle').onclick = ()=>{ usr.status = usr.status==='active'?'suspended':'active'; toast(t('saved')); closeModal(); render(); };
+  $('#eu-toggle').onclick = ()=>{ usr.status = usr.status==='active'?'suspended':'active'; toast(t('saved'),'success'); closeModal(); render(); };
+  $('#eu-reset').onclick = ()=> toast(t('saved'),'success');
+  const del=$('#eu-del'); if(del) del.onclick=()=> confirmModal(t('delete'), t('confirmDelete'), ()=>{ users = users.filter(x=>x.id!==usr.id); toast(t('deleted'),'error'); closeModal(); render(); });
+  $('#eu-save').onclick = ()=>{
+    if(superOnly){
+      usr.role = $('#eu-role').value;
+      usr.quotaGB = $('#eu-quota').value ? parseInt($('#eu-quota').value,10) : null;
+      usr.expiry = $('#eu-expiry').value || null;
+      usr.canCreateSub = $('#eu-sub').checked;
+    }
+    toast(t('saved'),'success'); closeModal(); render();
+  };
 }
 
 /* ---------- Boot ---------- */
