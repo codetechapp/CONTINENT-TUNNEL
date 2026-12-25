@@ -28,6 +28,12 @@ check "$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/clients/ -H "A
 KEYS=$(curl -s $BASE/api/configs/ -H "Authorization: Bearer $RTOKEN" | $PY -c "import sys,json;print(sorted(json.load(sys.stdin)[0].keys()))")
 check "$KEYS" "['id', 'name']" "config confidentiality (name only)"
 
+# Attribution is enforced BEFORE anything else: the admin has no assignment
+# on this config yet → 403 (owner rule 2026-12-26, same for all interfaces)
+check "$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/clients/ -H "Authorization: Bearer $ATOKEN" -H 'Content-Type: application/json' -d "{\"username\":\"c2@x\",\"config_id\":\"$CFG\",\"days\":30,\"quota_gb\":1}")" "403" "config attribution enforced for admin"
+ADMID=$(curl -s "$BASE/api/users/?q=adm@ct" -H "$H" | $PY -c "import sys,json;print(json.load(sys.stdin)['items'][0]['id'])")
+curl -s -o /dev/null -X POST $BASE/api/configs/$CFG/assign -H "$H" -H 'Content-Type: application/json' -d "{\"user_id\":\"$ADMID\"}"
+# once assigned, the uniform 7-30 day rule refuses 31 days for EVERY role
 check "$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/clients/ -H "Authorization: Bearer $ATOKEN" -H 'Content-Type: application/json' -d "{\"username\":\"c2@x\",\"config_id\":\"$CFG\",\"days\":31,\"quota_gb\":1}")" "400" "31 days refused for admin"
 
 REM=$(curl -s "$BASE/api/users/?group=creator" -H "$H" | $PY -c "import sys,json;d=json.load(sys.stdin);m=[x for g in d['groups'] for x in g['members'] if x['username']=='rev@ct'][0];print(m['remaining_bytes'])")

@@ -192,3 +192,59 @@ pre.conn{background:var(--bg2);border:1px solid var(--border);border-radius:10px
   .menu-toggle{display:inline-flex}
 }
 @media (prefers-reduced-motion: reduce){*{animation-duration:.01ms !important;transition-duration:.01ms !important}}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   VISUAL REFRESH v1.0.2 (owner §8, 2026-12-26)
+   Same ocean-blue identity, but slightly more present and alive:
+   - background lifted out of "almost black", subtle blurred wave shapes
+   - every interactive element keeps rounded corners (cards, buttons, inputs,
+     selects, modals, toasts, context panels)
+   - modals: darkened + softly blurred backdrop, detached rounded window
+   - system look removed: custom select chevron, thin ocean scrollbars
+   Discreet only: no neon, no heavy glass, no aggressive gradients.
+   ══════════════════════════════════════════════════════════════════════════ */
+:root{
+  --bg:#0A2138;        /* lifted deep-ocean background (was almost black) */
+  --bg2:#0E2C47;       /* secondary marine blue, a little more present     */
+  --card:#0D2A46;      /* ocean surface                                    */
+  --card2:#123653;     /* lighter surface                                  */
+  --border:#1B4E73;    /* outlines, slightly more visible                  */
+  --radius:14px; --shadow:0 10px 28px rgba(2,10,20,.45);
+}
+
+/* subtle sea: two blurred wave shapes + soft light, fixed behind content */
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(1100px 560px at 12% -12%,rgba(22,185,242,.09),transparent 62%),
+    radial-gradient(950px 520px at 92% 112%,rgba(8,127,193,.11),transparent 62%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='300' viewBox='0 0 1200 300'%3E%3Cpath d='M0 160 Q150 110 300 160 T600 160 T900 160 T1200 160 V300 H0 Z' fill='%2316B9F2' fill-opacity='0.05'/%3E%3Cpath d='M0 215 Q150 175 300 215 T600 215 T900 215 T1200 215 V300 H0 Z' fill='%23087FC1' fill-opacity='0.07'/%3E%3C/svg%3E") repeat-x left bottom/1200px 300px}
+.layout,.login-wrap{position:relative;z-index:1}
+
+/* rounded corners, coherent radii per element size */
+.card{border-radius:16px}
+.btn,.input,select.input,textarea.input{border-radius:12px}
+.modal{border-radius:18px}
+.toast,.bulkbar,.pill{border-radius:12px}
+.nav a{border-radius:12px}
+pre.conn{border-radius:12px}
+.btn:hover:not(:disabled){transform:translateY(-1px)}
+.btn{transition:background .15s ease,border-color .15s ease,color .15s ease,transform .15s ease}
+.input,select.input,textarea.input{transition:border-color .15s ease,box-shadow .15s ease}
+.card{transition:border-color .15s ease,transform .15s ease}
+
+/* modal: darkened + blurred backdrop, detached floating window */
+.modal-backdrop{background:rgba(3,12,22,.62);
+  -webkit-backdrop-filter:blur(7px) saturate(1.08);backdrop-filter:blur(7px) saturate(1.08)}
+.modal{box-shadow:0 26px 70px rgba(2,10,20,.55)}
+
+/* no system look: custom chevron for every select, ocean scrollbars */
+select.input{appearance:none;-webkit-appearance:none;-moz-appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2335C9E8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 12px center;padding-right:34px;cursor:pointer}
+select.input option{background:var(--card);color:var(--text)}
+*{scrollbar-width:thin;scrollbar-color:var(--border) var(--bg2)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:var(--bg2);border-radius:8px}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:8px;border:2px solid var(--bg2)}
+::-webkit-scrollbar-thumb:hover{background:var(--accent)}
+::-webkit-scrollbar-button{display:none;width:0;height:0}

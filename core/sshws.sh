@@ -93,7 +93,10 @@ systemctl restart ssh
 # Dropbear: internal backend ONLY (8888, reachable via nginx /ssh on 80 payload / 443 WSS).
 cat > /etc/default/dropbear << END
 NO_START=0
-DROPBEAR_PORT=8888
+# Internal backend ONLY: dropbear listens on 127.0.0.1:8888 (address:port form
+# of -p). External clients reach it through nginx on 80 (payload) / 443 (WSS)
+# via ws-dropbear — never directly on 8888. The admin SSH stays on port 22.
+DROPBEAR_PORT="127.0.0.1:8888"
 DROPBEAR_EXTRA_ARGS=""
 DROPBEAR_BANNER="/etc/issue.net"
 DROPBEAR_RECEIVE_WINDOW=65536

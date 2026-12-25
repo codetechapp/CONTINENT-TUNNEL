@@ -51,3 +51,28 @@ Updated 2026-12-25 by real-binary testing (the bundled engines were actually exe
 - The initial installation schedules a REQUIRED reboot (shutdown -r +1,
   cancellable with --no-reboot / CT_NO_REBOOT=1) and the terminal menu
   verifies every service on the first root login after it (real checks).
+
+## Overhaul 2026-12-26 — remaining honest limitations
+- **Real external VPN connections were NOT tested from this environment.** The
+  diagnosis and fixes are verified on the REAL configuration files (Xray JSON
+  inbounds + nginx locations, backups, idempotence) by automated tests, but a
+  live connection from an external VPN app must still be validated on the VPS
+  (the sandbox has no VPS access and no external network path to it).
+- Xray inbounds intentionally stay on **127.0.0.1**: nginx terminates TLS on
+  80/443 and proxies to them (installer/nginx_wire.py). Binding them to
+  0.0.0.0 would expose internal high ports — it is NOT a fix.
+- Custom configuration PATHs are provisioned end-to-end (new Xray inbound on a
+  free loopback port + nginx location) for **ws and xhttp**; gRPC keeps the
+  wired `<protocol>-grpc` serviceName locations. XHTTP client compatibility
+  must be confirmed with a real client on the VPS.
+- After a configuration PATH change, **existing clients keep their original
+  endpoint** (their inbound and nginx location are untouched); new clients use
+  the new PATH. This is deliberate and non-destructive.
+- The Telegram **interactive** flows (buttons, access requests notifications)
+  need a real bot token on the VPS; the backend gateway for all of them
+  (permissions, pagination, access request accept/refuse, account creation,
+  attribution) is covered by automated API tests with a fake token.
+- Account creation from the bot does not attribute configurations/nodes to the
+  new account — do it from the panel (super admin or an authorized reseller).
+- UDP Custom / ZiVPN per-user traffic measurement remains an engine limitation
+  (global kernel counters only), as previously documented.

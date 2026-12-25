@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from datetime import datetime, timezone, timedelta
 from ..database import get_db
-from ..models import User, Client, VpnConfig, Assignment
+from ..models import User, Client, VpnConfig, Assignment, Node, NodeAssignment
 from ..auth import hash_password, decode_token, verify_password
 from ..services.hierarchy import visible_user_ids, can_create_role, descendants
 from ..services.durations import check_create_duration
@@ -43,6 +43,10 @@ class CreateUserIn(BaseModel):
     quota_gb: int | None = None
     can_create_sub: bool = False
     protocols: list[str] | None = None   # §5: protocols this user may create (super admin decides)
+    # §5.4 — resource attribution at creation: the creator may only attribute
+    # resources they themselves hold (super admin: any). Never privilege escalation.
+    config_ids: list[str] | None = None
+    node_ids: list[str] | None = None
 
 class UpdateUserIn(BaseModel):
     role: str | None = None
@@ -95,15 +99,46 @@ def create_user(body: CreateUserIn, req: Request, actor: User = Depends(current_
         raise HTTPException(400, err)
     # can_create_sub: ONLY super admin may grant it — never automatic
     can_sub = bool(body.can_create_sub) if actor.role == "super_admin" else False
-    quota_bytes = quota_gb * 1024**3 if quota_gb else None
+    # Quota: None = genuinely unlimited, and ONLY the super admin may create an
+    # unlimited account. 0 GB = LIMITED TO ZERO (never "unlimited" — that used to
+    # silently turn a limited reseller's child into an unlimited one).
+    if actor.role == "super_admin":
+        quota_bytes = None if quota_gb is None else quota_gb * 1024**3
+    else:
+        if quota_gb is None:
+            db.rollback()
+            raise HTTPException(400, "Set an explicit quota (GB) for this account — 0 means limited to zero, never unlimited")
+        quota_bytes = quota_gb * 1024**3
     if quota_bytes and actor.role != "super_admin":
         ok2, err2 = allocate(db, actor, quota_bytes)
         if not ok2:
             raise HTTPException(400, err2)
+    # §5.4 — validate attributable resources BEFORE creating the account:
+    # a reseller may only attribute configurations/nodes they themselves hold.
+    from ..services.nodes import visible_nodes
+    cfg_ids = list(dict.fromkeys(body.config_ids or []))
+    node_ids = list(dict.fromkeys(body.node_ids or []))
+    if actor.role == "super_admin":
+        allowed_cfg = {c.id for c in db.query(VpnConfig).all()}
+        allowed_nodes = {n.id for n in db.query(Node).filter(Node.status == "active").all()}
+    else:
+        allowed_cfg = {a.config_id for a in db.query(Assignment).filter(Assignment.user_id == actor.id).all()}
+        allowed_nodes = {n.id for n in visible_nodes(db, actor)}
+    bad_cfg = [c for c in cfg_ids if c not in allowed_cfg]
+    bad_node = [n for n in node_ids if n not in allowed_nodes]
+    if bad_cfg or bad_node:
+        raise HTTPException(403, "You can only attribute resources you yourself have access to "
+                                 f"(invalid configs: {bad_cfg or 'none'}; invalid nodes: {bad_node or 'none'})")
     u = User(username=username, password_hash=hash_password(body.password), role=body.role,
              parent_id=actor.id, can_create_sub=can_sub, quota_bytes=quota_bytes,
              expires_at=datetime.now(timezone.utc) + timedelta(days=body.days))
     db.add(u); db.commit()
+    for cid in cfg_ids:
+        db.add(Assignment(config_id=cid, user_id=u.id))
+    for nid in node_ids:
+        db.add(NodeAssignment(node_id=nid, user_id=u.id))
+    if cfg_ids or node_ids:
+        db.commit()
     # §5 — protocol authorization: super admin may restrict explicitly at creation;
     # otherwise documented legacy full access (shown as "All (default)" in the UIs).
     if body.protocols is not None and actor.role == "super_admin":
@@ -246,6 +281,49 @@ def update_user(user_id: str, body: UpdateUserIn, req: Request, actor: User = De
     db.commit()
     audit(db, actor.id, "user.update", "user", u.id, str(changes)[:500], req.client.host if req.client else "")
     return {"ok": True, "changes": changes}
+
+class ResourcesIn(BaseModel):
+    config_ids: list[str] = []
+    node_ids: list[str] = []
+
+
+@router.put("/{user_id}/resources")
+def set_user_resources(user_id: str, body: ResourcesIn, req: Request,
+                       actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    """§5.1/§5.4 — assign or REMOVE configurations/nodes from an account
+    (super admin: any account; others: only their own branch, and only resources
+    they themselves hold — never privilege escalation). Existing clients keep
+    working: attribution gates NEW client creation only."""
+    from ..services.nodes import visible_nodes
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(404, "User not found")
+    if actor.role == "super_admin":
+        allowed_cfg = {c.id for c in db.query(VpnConfig).all()}
+        allowed_nodes = {n.id for n in db.query(Node).filter(Node.status == "active").all()}
+    else:
+        if target.id not in descendants(db, actor.id):
+            raise HTTPException(403, "Not in your branch")
+        allowed_cfg = {a.config_id for a in db.query(Assignment).filter(Assignment.user_id == actor.id).all()}
+        allowed_nodes = {n.id for n in visible_nodes(db, actor)}
+    cfg_ids = list(dict.fromkeys(body.config_ids or []))
+    node_ids = list(dict.fromkeys(body.node_ids or []))
+    bad_cfg = [c for c in cfg_ids if c not in allowed_cfg]
+    bad_node = [n for n in node_ids if n not in allowed_nodes]
+    if bad_cfg or bad_node:
+        raise HTTPException(403, "You can only attribute resources you yourself have access to "
+                                 f"(invalid configs: {bad_cfg or 'none'}; invalid nodes: {bad_node or 'none'})")
+    db.query(Assignment).filter(Assignment.user_id == target.id).delete()
+    db.query(NodeAssignment).filter(NodeAssignment.user_id == target.id).delete()
+    for cid in cfg_ids:
+        db.add(Assignment(config_id=cid, user_id=target.id))
+    for nid in node_ids:
+        db.add(NodeAssignment(node_id=nid, user_id=target.id))
+    db.commit()
+    audit(db, actor.id, "user.resources", "user", target.id,
+          f'{{"config_ids":{cfg_ids},"node_ids":{node_ids}}}', req.client.host if req.client else "")
+    return {"ok": True, "config_ids": cfg_ids, "node_ids": node_ids}
+
 
 @router.delete("/{user_id}")
 def delete_user(user_id: str, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):

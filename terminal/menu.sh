@@ -19,6 +19,12 @@ UI="$CT_HOME/terminal/ct_ui.sh"
 # shellcheck source=/dev/null
 . "$UI"
 
+# §10 — clear version identification, same value everywhere
+if [ "${1:-}" = "--version" ] || [ "${1:-}" = "-v" ]; then
+  echo "CONTINENT TUNNEL terminal v$CT_VERSION"
+  exit 0
+fi
+
 API="${CT_API:-http://127.0.0.1:8000}"
 PY="$(command -v python3-ct || command -v python3)"
 CT_TOKEN="${CT_TOKEN:-}"
@@ -51,7 +57,7 @@ result_line() { # honest result of an API call: shows detail/error, never fake s
 
 # ── login ───────────────────────────────────────────────────────────────────
 login() {
-  k_frame_title "CONTINENT TUNNEL" "Terminal console — 🜲 PPS TECH 🜲"
+  k_frame_title "CONTINENT TUNNEL  v$CT_VERSION" "Terminal console — 🜲 PPS TECH 🜲"
   # root on the VPS: local secret, no password prompt (validated root_only)
   if [ "$(id -u)" = 0 ] && [ -f /etc/ct/local.secret ]; then
     local secret resp
@@ -94,7 +100,7 @@ banner() {
   host=$(hostname 2>/dev/null || echo "?")
   uptime=$(uptime -p 2>/dev/null | sed 's/up //' || echo "?")
   k_frame_top
-  k_frame_line "CONTINENT TUNNEL" "${K_BOLD}${K_CYAN}"
+  k_frame_line "CONTINENT TUNNEL  ·  v$CT_VERSION" "${K_BOLD}${K_CYAN}"
   k_frame_line "🜲 PPS TECH 🜲" "${K_DIM}${K_WHITE}"
   k_frame_line_lr "$(printf '%b' "${K_DIM}user${K_RESET} ${ME_USER:-?} (${ME_ROLE:-?})")" "$(printf '%b' "${K_DIM}host${K_RESET} ${host}")"
   k_frame_line_lr "$(printf '%b' "${K_DIM}uptime${K_RESET} ${uptime}")" "$(printf '%b' "${K_DIM}$(date '+%Y-%m-%d %H:%M')${K_RESET}")"
@@ -126,11 +132,11 @@ menu_protocols() {
       k_opt "$(printf '%02d' $i)" "$(printf '%-14s %b' "$p" "$label")"
       i=$((i+1))
     done
-    k_opt "00" "Back" "$K_RED"
+    k_opt "0" "Back" "$K_RED"
     k_frame_bottom
     echo -e "  ${K_DIM}● engine installed · ○ not installed · ◌ unknown (really probed, never faked)${K_RESET}"
-    read -rp "  Choice: " c
-    [ "$c" = "00" ] && return
+    read_choice c || return
+    [ "$c" = "0" ] && return
     if [[ "$c" =~ ^[0-9]+$ ]] && [ "$c" -ge 1 ] && [ "$c" -le ${#A_PROTOCOLS[@]} ]; then
       protocol_menu "${A_PROTOCOLS[$((c-1))]}"
     fi
@@ -155,11 +161,13 @@ protocol_menu() {
       echo -e "  ${K_DIM}Nothing is simulated: creation is refused server-side with a clear message.${K_RESET}"
       echo -e "  ${K_DIM}Wired today: $(jget "$specs" "', '.join(d.get('creation_wired') or [])")${K_RESET}"
     fi
-    read -rp "  Choice: " c
+    read_choice c || return
     case "$c" in
       1) create_client_flow "$proto" "$specs" ;;
       2) list_protocol_clients "$proto" ;;
       0) return ;;
+      *) k_warn "Choix invalide — saisissez un choix proposé dans le menu" ;;
+
     esac
   done
 }
@@ -187,7 +195,7 @@ create_client_flow() {
     SSH)
       read -rp "  Password (4-64, no space/:): " pw
       echo "  Connection type: 1) all  2) direct(22)  3) payload(80)  4) ws-tls(443)"
-      read -rp "  Choice [1]: " ct
+      read -rp "  Choice [1]: " ct; ct=$(norm_choice "$ct" || true)
       case "$ct" in 2) ct=direct;; 3) ct=payload;; 4) ct=ws-tls;; *) ct=all;; esac
       body="$body,\"password\":\"$pw\",\"connection_type\":\"$ct\"" ;;
     UDP-Custom|ZiVPN)
@@ -198,11 +206,11 @@ create_client_flow() {
       read -rp "  Transport [ws]: " tr; tr="${tr:-ws}"
       body="$body,\"transport\":\"$tr\""
       if [ "$tr" = "ws" ] || [ "$tr" = "xhttp" ]; then
-        read -rp "  PATH (empty = engine default): " pth
+        read -rp "  PATH (empty = PATH of the configuration): " pth
         [ -n "$pth" ] && body="$body,\"path\":\"$pth\""
       fi
       if [ "$tr" = "ws" ]; then
-        echo "  Security: 1) TLS(443)  2) None(80)"; read -rp "  Choice [1]: " sc
+        echo "  Security: 1) TLS(443)  2) None(80)"; read -rp "  Choice [1]: " sc; sc=$(norm_choice "$sc" || true)
         [ "$sc" = "2" ] && body="$body,\"security\":\"none\"" || body="$body,\"security\":\"tls\""
       fi
       if [ "$proto" = "Trojan" ]; then
@@ -211,7 +219,7 @@ create_client_flow() {
       fi ;;
   esac
   read -rp "  Quota (GB): " q; q="${q:-10}"
-  read -rp "  Duration (days): " d; d="${d:-30}"
+  read -rp "  Duration (days, 7-30): " d; d="${d:-30}"
   body="$body,\"quota_gb\":$q,\"days\":$d}"
   echo
   local resp; resp=$(api_send POST "/api/clients/" "$body")
@@ -267,7 +275,7 @@ menu_clients() {
     k_opt "6" "Connection info (audited)"
     k_opt "0" "Back" "$K_RED"
     k_frame_bottom
-    read -rp "  Choice: " c
+    read_choice c || return
     case "$c" in
       1) list_all_clients ;;
       2) client_toggle ;;
@@ -276,6 +284,8 @@ menu_clients() {
       5) client_quota ;;
       6) client_creds ;;
       0) return ;;
+      *) k_warn "Choix invalide — saisissez un choix proposé dans le menu" ;;
+
     esac
   done
 }
@@ -309,7 +319,7 @@ client_toggle() {
   read -rp "  Client username: " u
   local id; id=$(find_client_id "$u")
   [ -z "$id" ] && { k_err "Client not found in your scope"; pause; return; }
-  echo "  1) suspend  2) reactivate"; read -rp "  Choice: " a
+  echo "  1) suspend  2) reactivate"; read_choice a || return
   local act="suspend"; [ "$a" = "2" ] && act="resume"
   result_line "$(api_send POST "/api/clients/$id/$act")"
   pause
@@ -372,7 +382,7 @@ menu_system() {
     k_opt "5" "Engine states on this VPS"
     k_opt "0" "Back" "$K_RED"
     k_frame_bottom
-    read -rp "  Choice: " c
+    read_choice c || return
     case "$c" in
       1) services_status_ui ;;
       2) service_restart_ui ;;
@@ -380,6 +390,8 @@ menu_system() {
       4) domain_ui ;;
       5) engines_ui ;;
       0) return ;;
+      *) k_warn "Choix invalide — saisissez un choix proposé dans le menu" ;;
+
     esac
   done
 }
@@ -468,7 +480,7 @@ menu_accounts() {
     k_opt "5" "Suspend / reactivate an account (super admin)"
     k_opt "0" "Back" "$K_RED"
     k_frame_bottom
-    read -rp "  Choice: " c
+    read_choice c || return
     case "$c" in
       1) list_users_ui ;;
       2) create_user_ui ;;
@@ -476,6 +488,8 @@ menu_accounts() {
       4) user_protocols_ui ;;
       5) user_toggle_ui ;;
       0) return ;;
+      *) k_warn "Choix invalide — saisissez un choix proposé dans le menu" ;;
+
     esac
   done
 }
@@ -499,12 +513,12 @@ PYEOF
 create_user_ui() {
   echo "  Roles you can create depend on your own role (enforced server-side)."
   echo "  1) admin  2) reseller  3) sub_reseller"
-  read -rp "  Choice: " rc
+  read_choice rc || return
   local role; case "$rc" in 1) role=admin;; 2) role=reseller;; 3) role=sub_reseller;; *) return;; esac
   read -rp "  Username (must contain @): " u
   read -rp "  Password (min 6): " p
   read -rp "  Quota (GB, empty = none): " q
-  read -rp "  Duration (days): " d; d="${d:-30}"
+  read -rp "  Duration (days, 7-30): " d; d="${d:-30}"
   local body="{\"username\":\"$u\",\"password\":\"$p\",\"role\":\"$role\",\"days\":$d"
   [ -n "$q" ] && body="$body,\"quota_gb\":$q"
   body="$body}"
@@ -546,7 +560,7 @@ user_protocols_ui() {
 user_toggle_ui() {
   read -rp "  Account username: " u
   local id; id=$(find_user_id "$u"); [ -z "$id" ] && { k_err "Account not found"; pause; return; }
-  echo "  1) suspend  2) reactivate"; read -rp "  Choice: " a
+  echo "  1) suspend  2) reactivate"; read_choice a || return
   local st="suspended"; [ "$a" = "2" ] && st="active"
   result_line "$(api_send PATCH "/api/users/$id" "{\"status\":\"$st\"}")"
   pause
@@ -570,7 +584,7 @@ menu_config() {
     k_opt "8" "Nodes"
     k_opt "0" "Back" "$K_RED"
     k_frame_bottom
-    read -rp "  Choice: " c
+    read_choice c || return
     case "$c" in
       1) panel_domain_ui ;;
       2) bot_status_ui ;;
@@ -581,6 +595,8 @@ menu_config() {
       7) configs_ui ;;
       8) nodes_ui ;;
       0) return ;;
+      *) k_warn "Choix invalide — saisissez un choix proposé dans le menu" ;;
+
     esac
   done
 }
@@ -653,7 +669,7 @@ for a in d.get("admins", []): print("   tg_id", a.get("tg_id"), "→", a.get("us
 if not d.get("admins"): print("   (none)")
 PYEOF
   echo "  1) add/replace one admin  2) remove one admin"
-  read -rp "  Choice: " c
+  read_choice c || return
   local admins_json
   admins_json=$(jget "$resp" "[{'tg_id':a.get('tg_id'),'user_id':a.get('user_id')} for a in (d.get('admins') or [])]")
   case "$c" in
@@ -673,13 +689,15 @@ lst.append({'tg_id': int(sys.argv[2]), 'user_id': sys.argv[3]}); print(json.dump
 import json,sys
 lst = json.loads(sys.argv[1]); lst = [a for a in lst if a.get('tg_id') != int(sys.argv[2])]; print(json.dumps(lst))" "$admins_json" "$tg")
       result_line "$(api_send PUT "/api/bot/settings" "{\"admins\":$admins_json}")" ;;
+    *) k_warn "Choix invalide — saisissez un choix proposé dans le menu" ;;
+
   esac
   pause
 }
 
 bot_service_ui() {
   echo "  1) start  2) stop  3) restart  4) test Telegram API (real call)"
-  read -rp "  Choice: " c
+  read_choice c || return
   case "$c" in
     1) result_line "$(api_send POST "/api/bot/service/start")" ;;
     2) result_line "$(api_send POST "/api/bot/service/stop")" ;;
@@ -688,6 +706,8 @@ bot_service_ui() {
 import json,sys
 d = json.load(sys.stdin)
 print('  ✓ bot:', d.get('bot')) if d.get('ok') else print('  ✗', d.get('error') or d.get('detail'))" 2>/dev/null ;;
+    *) k_warn "Choix invalide — saisissez un choix proposé dans le menu" ;;
+
   esac
   pause
 }
@@ -719,7 +739,7 @@ for n in d:
     print(f\"  {n['name']:<20} {n['host']:<24} {n['kind']:<9} {n['status']:<9} protocols: {', '.join(n.get('protocols') or []) or 'all'}\")" 2>/dev/null
   if [ "$ME_ROLE" = "super_admin" ]; then
     echo "  a) add external node  b) delete external node  enter) back"
-    read -rp "  Choice: " c
+    read_choice c || return
     case "$c" in
       a)
         read -rp "  Name: " n; read -rp "  Host (domain/IP): " h
@@ -732,6 +752,8 @@ try:
     d = json.load(sys.stdin); print([x['id'] for x in d if x['name']=='$n'][0])
 except Exception: print('')")
         [ -n "$nid" ] && result_line "$(api_send DELETE "/api/nodes/$nid")" || k_err "Node not found" ;;
+      *) k_warn "Choix invalide — saisissez un choix proposé dans le menu" ;;
+
     esac
   fi
   pause
@@ -747,19 +769,23 @@ menu_maintenance() {
     k_opt "2" "Backend logs"
     k_opt "3" "Backup now (/etc/ct + database)"
     k_opt "4" "Change my password"
+    k_opt "5" "Version & update (terminal v$CT_VERSION)"
     if [ "$ME_ROLE" = "super_admin" ]; then
       k_opt "9" "UNINSTALL CONTINENT TUNNEL (super admin only)" "$K_RED"
     fi
     k_opt "0" "Back" "$K_RED"
     k_frame_bottom
-    read -rp "  Choice: " c
+    read_choice c || return
     case "$c" in
       1) audit_ui ;;
       2) backend_logs_ui ;;
       3) backup_ui ;;
       4) change_password_ui ;;
+      5) terminal_update_ui ;;
       9) [ "$ME_ROLE" = "super_admin" ] && uninstall_ui ;;
       0) return ;;
+      *) k_warn "Choix invalide — saisissez un choix proposé dans le menu" ;;
+
     esac
   done
 }
@@ -828,6 +854,22 @@ uninstall_ui() {
   fi
 }
 
+terminal_update_ui() {
+  # §10 — installed version, update availability and a SAFE update (backup +
+  # health check; user data and configurations are never touched)
+  local upd="$CT_HOME/terminal/update.sh"
+  if [ ! -f "$upd" ]; then upd="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/update.sh"; fi
+  if [ ! -f "$upd" ]; then k_err "update.sh not found"; pause; return; fi
+  echo "  Installed version: $CT_VERSION"
+  echo "  1) Check for updates  2) Apply update (backup first)  enter) back"
+  read_choice c "  Choice: " || return
+  case "$c" in
+    1) bash "$upd" check ;;
+    2) bash "$upd" apply ;;
+  esac
+  pause
+}
+
 # ═══ Main menu ══════════════════════════════════════════════════════════════
 main_menu() {
   while true; do
@@ -842,7 +884,7 @@ main_menu() {
     k_opt "L" "Clients (list, suspend, delete, renew, quota)"
     k_opt "0" "Exit (CTRL+C also exits)" "$K_RED"
     k_frame_bottom
-    read -rp "  Choice: " c
+    read_choice c || return
     case "$c" in
       a|A) menu_protocols ;;
       b|B) menu_system ;;
@@ -850,7 +892,9 @@ main_menu() {
       d|D) menu_config ;;
       e|E) menu_maintenance ;;
       l|L) menu_clients ;;
-      0) clear; echo "  🜲 PPS TECH 🜲 — bye"; exit 0 ;;
+      0) clear; echo "  🜲 PPS TECH 🜲 — CONTINENT TUNNEL v$CT_VERSION — bye"; exit 0 ;;
+      *) k_warn "Choix invalide — saisissez un choix proposé dans le menu" ;;
+
     esac
   done
 }

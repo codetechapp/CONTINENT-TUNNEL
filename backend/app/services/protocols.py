@@ -139,7 +139,7 @@ PROTOCOL_FIELDS = {
         {"name": "connection_type", "label": "Connection type", "type": "choice",
          "choices": ["all", "direct", "payload", "ws-tls"], "default": "all", "required": True,
          "help": "direct=22 · payload=80 (HTTP injector) · ws-tls=443 · all=the three"},
-        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 7, "max": 30, "default": 30},
         {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
     ]},
     # ── Owner-validated logic (2026-12-25): ONLY the transports really wired
@@ -152,7 +152,7 @@ PROTOCOL_FIELDS = {
          "help": "ws only: tls=443 · none=80"},
         {"name": "path", "label": "PATH", "type": "text", "required": False, "help": "ONLY for ws/xhttp — gRPC has no PATH"},
         {"name": "sni", "label": "SNI", "type": "text", "required": False},
-        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 7, "max": 30, "default": 30},
         {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
     ]},
     "VMess": {"validated": True, "fields": [
@@ -162,7 +162,7 @@ PROTOCOL_FIELDS = {
          "help": "ws only: tls=443 · none=80"},
         {"name": "path", "label": "PATH", "type": "text", "required": False, "help": "ONLY for ws — gRPC has no PATH"},
         {"name": "sni", "label": "SNI", "type": "text", "required": False},
-        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 7, "max": 30, "default": 30},
         {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
     ]},
     "Trojan": {"validated": True, "fields": [
@@ -172,7 +172,7 @@ PROTOCOL_FIELDS = {
         {"name": "transport", "label": "Transport", "type": "choice", "options": ["ws", "grpc"], "required": True},
         {"name": "path", "label": "PATH", "type": "text", "required": False, "help": "ONLY for ws — gRPC has no PATH"},
         {"name": "sni", "label": "SNI", "type": "text", "required": False},
-        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 7, "max": 30, "default": 30},
         {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
     ]},
     "UDP-Custom": {"validated": True, "fields": [
@@ -180,7 +180,7 @@ PROTOCOL_FIELDS = {
          "help": "same identifiers as SSH — UDP Custom authenticates against the real system accounts"},
         {"name": "password", "label": "Password", "type": "text", "required": True,
          "help": "4-64 chars, no spaces and no ':'"},
-        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 7, "max": 30, "default": 30},
         {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50,
          "help": "traffic note: this engine version has no reliable per-user measurement — documented, never simulated"},
     ]},
@@ -189,7 +189,7 @@ PROTOCOL_FIELDS = {
          "help": "label of the account in the panel and in /etc/zivpn/user.txt"},
         {"name": "password", "label": "Password", "type": "text", "required": True,
          "help": "must be GLOBALLY unique — it IS the engine authentication key (port UDP 5667)"},
-        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 7, "max": 30, "default": 30},
         {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50,
          "help": "traffic note: this engine version has no reliable per-user measurement — documented, never simulated"},
     ]},

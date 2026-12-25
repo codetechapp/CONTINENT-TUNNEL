@@ -12,9 +12,41 @@ import secrets
 from sqlalchemy.orm import Session
 from ..models import BotSettings, User
 
-ACTIONS = ["summary", "clients", "users", "stats", "protocols",
-           "create_client", "suspend_client", "resume_client", "delete_client",
-           "renew_client", "quota_client"]
+ACTIONS = ["summary", "permissions", "clients", "client_detail", "users", "stats", "protocols",
+           "create_client", "create_account", "suspend_client", "resume_client", "delete_client",
+           "renew_client", "quota_client",
+           # §2.1 access requests (request_access/access_status are allowed
+           # BEFORE a tg_id is mapped to a panel account)
+           "request_access", "access_status", "access_requests", "access_accounts", "access_decide"]
+PRE_AUTH_ACTIONS = {"request_access", "access_status"}
+
+
+def super_admin_tg_ids(db: Session) -> list[int]:
+    """Telegram ids mapped to super-admin accounts — where access requests and
+    sensitive alerts are sent (real ids from BotSettings, never invented)."""
+    out = []
+    for a in bot_admins(get_bot_settings(db)):
+        u = db.query(User).filter(User.id == a.get("user_id")).first()
+        if u and u.role == "super_admin" and u.status == "active":
+            try:
+                out.append(int(a["tg_id"]))
+            except (TypeError, ValueError, KeyError):
+                continue
+    return out
+
+
+def grant_bot_access(db: Session, tg_id: int, user: User) -> bool:
+    """Map a Telegram id to a panel account (used when a request is accepted).
+    The new user acts with THAT account's real permissions/quotas."""
+    if user.role == "client" or user.status != "active":
+        return False
+    s = get_bot_settings(db)
+    admins = bot_admins(s)
+    if any(int(a.get("tg_id", -1)) == int(tg_id) for a in admins):
+        return True  # already mapped
+    admins.append({"tg_id": int(tg_id), "user_id": user.id, "username": user.username})
+    set_bot_admins(db, admins)
+    return True
 
 
 def get_bot_settings(db: Session) -> BotSettings:
