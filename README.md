@@ -132,7 +132,7 @@ python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
 cd backend && ../.venv/bin/python -m pytest tests/ -q
 ```
 
-**Résultat : 49 passed** (Python 3.11) :
+**Résultat : 54 passed** (Python 3.11) :
 - cycle de vie client complet (create → list → suspend → resume → renew → quota → credentials → delete)
 - **moteur SSH réel** : un client SSH déclenche `useradd` + `chpasswd` (username système valide, sans `@`), suspend = `usermod -L`, resume = `-U`, renew = `-e`, delete = `userdel` — prouvé par tests statefuls ; un échec moteur est **rapporté** (`engine_warning`), jamais maquillé en succès
 - **specs de ports verrouillées** : SSH renvoie username/password + port_direct 22 / port_payload 80 / port_ws_tls 443 ; UDP-Custom `1-65535` ; VMess/VLESS TLS 443 / NTLS 80 ; aucun 109/8880 dans les surfaces clients ; nginx `/ssh` sur 80 et 443
@@ -155,6 +155,31 @@ bash tests/e2e_smoke.sh 8770
 - `installer/nginx_wire.py` : testé contre les **deux styles de config que certbot produit** (bloc séparé / bloc unique) — câble `/ssh` + tous les chemins sur chaque bloc servant le domaine, ne touche jamais le bloc `return 301`, idempotent, accolades équilibrées, garde domaine inconnu ;
 - flux M7 simulé de bout en bout : `backend.env` sourcé → serveur démarré → login OK → URI SSH réelle `ssh://user:pass@vpn.example.com:443#CT` ;
 - heredoc nginx de M6 : rendu vérifié (`$http_upgrade` préservé, domaine substitué).
+
+## Dépannage — erreurs réelles rencontrées et corrigées
+
+**`[CT[ERROR] Port 80 is ALREADY USED by another process`** (rencontré sur VPS réel avec Docker) :
+un autre service (souvent un **conteneur Docker**) écoute déjà sur le port 80 — nginx ne peut pas
+démarrer et le certificat HTTPS est impossible. L'installateur détecte et nomme maintenant le
+coupable **avant** de toucher à quoi que ce soit. Sur le VPS :
+
+```bash
+ss -ltnp 'sport = :80'                      # quel processus tient le port 80 ?
+docker ps --format '{{.Names}} -> {{.Ports}}' 2>/dev/null | grep :80   # quel conteneur ?
+```
+
+Arrête ce service/conteneur (`docker stop NOM` ou `systemctl disable --now SERVICE`), puis
+relance `./installer/install.sh` — **il reprend exactement là où il s'était arrêté**
+(état dans `/etc/ct/install.state`).
+
+**`tar: /tmp/ct-sb: Cannot open: No such file or directory`** (rencontré sur VPS réel) :
+l'extraction de sing-box échouait silencieusement sur machine fraîche et le jalon 5 était
+quand même marqué fait. Corrigé : l'installateur crée les répertoires, échoue bruyamment en
+cas de souci, et **répare automatiquement** les binaires xray/sing-box manquants à chaque
+lancement (bloc M5b) — une ré-exécution après `git pull` suffit.
+
+**Reprise après échec** : l'installateur est transactionnel — corrige la cause affichée en clair,
+puis `./installer/install.sh` reprend au jalon échoué sans rien refaire depuis le début.
 
 ## Limitations connues
 

@@ -54,6 +54,30 @@ aucune erreur. **Bilan : 6 cycles, 24 erreurs trouvées et toutes corrigées.**
   menu/*.sh scannés, routes/secrets/signatures/pipes-heredoc vérifiés, batterie
   complète verte. **Condition d'arrêt atteinte : dernier audit sans erreur.**
 
+## CYCLE 7 — INCIDENT VPS RÉEL 2026-12-25 (retour propriétaire)
+
+Installation réelle sur VPS Ubuntu 22.04 (avec Docker) : échec au jalon 6. **Deux bugs
+réels de l'installateur**, absents du sandbox (pas de Docker, /tmp non vierge) :
+
+1. **`tar -C /tmp/ct-sb` sans création du répertoire** → échec silencieux (`set -u` sans `-e`,
+   aucun `|| fail`) → jalon 5 marqué fait sans sing-box installé. **Corrigé** :
+   `installer/preflight.sh::ct_heal_engine_binaries` (mkdir préalable + échec bruyant +
+   vérification des deux binaires) appelé en M5 **et en M5b à chaque lancement** (répare les
+   systèmes à moitié installés). Reproduit à l'identique puis prouvé corrigé (Xray 26.12.22 +
+   sing-box 1.14.11 extraits depuis /tmp vierge).
+2. **Port 80 déjà occupé par un conteneur Docker** → nginx n'a jamais pu démarrer → certbot a
+   échoué et l'installateur accusait à tort « DNS / firewall ». **Corrigé** : pré-vol
+   `ct_assert_ports_free 80 443` exécuté à chaque lancement tant que HTTPS n'est pas configuré
+   — nomme le processus (PID) et le conteneur Docker, donne les commandes exactes ; M6 vérifie
+   que nginx est RÉELLEMENT actif avant certbot ; l'échec certbot diagnostique maintenant la
+   vraie cause (nginx mort → port occupé, avec la liste ; nginx actif → DNS/firewall).
+   Reproduit avec un faux occupant : détection + message vérifiés.
+
+Leçon systémique appliquée : toute commande critique de l'installateur a désormais `|| fail`
+(apt, nginx start/reload, extractions) — plus aucun échec silencieux possible sur le chemin
+d'installation. **5 tests de régression permanents ajoutés** (`backend/tests/test_installer_regressions.py`)
+qui exécutent les vraies fonctions de `preflight.sh`. Batterie : **54 pytest + 17 E2E verts**.
+
 **Date :** 2026-12-24
 **Version auditée :** 1.4.0 (`docs/version`)
 **Périmètre :** `CONTINENT_TUNNEL/` extrait de `CONTINENT_TUNNEL.zip` (7,8 Mo, 20 Mo décompressé)
