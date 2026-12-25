@@ -20,7 +20,7 @@ title() {
  ╚══════════════════════════════════════════════════╝
 EOF
   printf '%b' "$NC"
-  echo -e "${CYAN}                   🜲 PPS_TECH 🜲${NC}"
+  echo -e "${CYAN}                   🜲 PPS TECH 🜲${NC}"
 }
 
 banner() {

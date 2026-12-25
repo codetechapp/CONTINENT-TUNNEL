@@ -28,22 +28,25 @@ def test_ssh_client_provisions_system_user(client, monkeypatch):
     avail, run = _fake_root(calls)
     monkeypatch.setattr(engines_mod, "_root_engine_available", avail)
     monkeypatch.setattr(engines_mod, "_run", run)
-    monkeypatch.setattr(engines_mod, "shutil", engines_mod.shutil)  # keep which() usable
+    monkeypatch.setattr(engines_mod, "ssh_system_user_exists", lambda u: False)
+    monkeypatch.setattr(engines_mod, "ensure_ssh_accounting", lambda u: (True, "accounting ready"))
 
     h = login(client)
     r = client.post("/api/configs/", headers=h,
-                    json={"name": "SSH ENG", "protocol": "SSH", "transport": "ws", "path": "/ssh", "ports": "80,443"})
+                    json={"name": "SSH ENG", "protocol": "SSH", "transport": "raw", "ports": "22,80,443"})
     cfg_id = r.json()["id"]
+    # validated logic: the CREATOR chooses username + password + connection type
     r = client.post("/api/clients/", headers=h,
-                    json={"username": "engc@ct", "config_id": cfg_id, "days": 30, "quota_gb": 5})
+                    json={"username": "engc1", "config_id": cfg_id, "days": 30, "quota_gb": 5,
+                          "password": "EngPass123", "connection_type": "all"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert "engine" in body and "provisioned" in body["engine"], body
-    # useradd + chpasswd really invoked with the generated SSH username
+    # useradd + chpasswd really invoked with the CHOSEN SSH username
     assert any(c[0][:1] == ("useradd",) for c in calls), calls
-    assert any(c[0] == ("chpasswd",) and c[1] and ":" in c[1] for c in calls), calls
+    assert any(c[0] == ("chpasswd",) and c[1] == "engc1:EngPass123\n" for c in calls), calls
     ssh_user = [c for c in calls if c[0][:1] == ("useradd",)][0][0][-1]
-    assert ssh_user.startswith("u") and "@" not in ssh_user  # valid Linux username
+    assert ssh_user == "engc1"  # the chosen username IS the system user
 
 
 def test_ssh_client_lifecycle_calls_engine(client, monkeypatch):
@@ -51,13 +54,17 @@ def test_ssh_client_lifecycle_calls_engine(client, monkeypatch):
     avail, run = _fake_root(calls)
     monkeypatch.setattr(engines_mod, "_root_engine_available", avail)
     monkeypatch.setattr(engines_mod, "_run", run)
+    monkeypatch.setattr(engines_mod, "ssh_system_user_exists", lambda u: False)
+    monkeypatch.setattr(engines_mod, "ensure_ssh_accounting", lambda u: (True, "accounting ready"))
 
     h = login(client)
     r = client.post("/api/configs/", headers=h,
-                    json={"name": "SSH LIFE", "protocol": "SSH", "transport": "ws", "path": "/ssh", "ports": "80,443"})
+                    json={"name": "SSH LIFE", "protocol": "SSH", "transport": "raw", "ports": "22,80,443"})
     cfg_id = r.json()["id"]
     r = client.post("/api/clients/", headers=h,
-                    json={"username": "lifec@ct", "config_id": cfg_id, "days": 30, "quota_gb": 5})
+                    json={"username": "lifec1", "config_id": cfg_id, "days": 30, "quota_gb": 5,
+                          "password": "LifePass123", "connection_type": "direct"})
+    assert r.status_code == 200, r.text
     cid = r.json()["id"]
     calls.clear()
     r = client.post(f"/api/clients/{cid}/suspend", headers=h)
@@ -92,17 +99,19 @@ def test_vless_client_never_touches_system_users(client, monkeypatch):
 
 
 def test_engine_failure_is_reported_not_faked(client, monkeypatch):
+    """Validated logic: engine failure → explicit 400, nothing half-created."""
     def avail():
         return False, "requires root on the VPS"
     monkeypatch.setattr(engines_mod, "_root_engine_available", avail)
     h = login(client)
     r = client.post("/api/configs/", headers=h,
-                    json={"name": "SSH WARN", "protocol": "SSH", "transport": "ws", "path": "/ssh", "ports": "80,443"})
+                    json={"name": "SSH WARN", "protocol": "SSH", "transport": "raw", "ports": "22,80,443"})
     cfg_id = r.json()["id"]
     r = client.post("/api/clients/", headers=h,
-                    json={"username": "warnc@ct", "config_id": cfg_id, "days": 30, "quota_gb": 5})
-    assert r.status_code == 200
-    assert "engine_warning" in r.json()["engine"] and "requires root" in r.json()["engine"]
+                    json={"username": "warnc1", "config_id": cfg_id, "days": 30, "quota_gb": 5,
+                          "password": "WarnPass1", "connection_type": "all"})
+    assert r.status_code == 400
+    assert "requires root" in r.json()["detail"] and "NOT created" in r.json()["detail"]
 
 
 def test_settings_env_vars_are_honored(monkeypatch):
@@ -123,12 +132,17 @@ def test_uri_uses_configured_panel_domain(client, monkeypatch):
     monkeypatch.setenv("CT_PANEL_DOMAIN", "vpn.mondomaine.cm")
     from app import config as cfg_mod
     cfg_mod.get_settings.cache_clear()
+    monkeypatch.setattr(engines_mod, "provision_ssh_user", lambda u, p, d: (True, "provisioned"))
+    monkeypatch.setattr(engines_mod, "ssh_system_user_exists", lambda u: False)
+    monkeypatch.setattr(engines_mod, "ensure_ssh_accounting", lambda u: (True, "accounting ready"))
     h = login(client)
     r = client.post("/api/configs/", headers=h,
-                    json={"name": "SSH DOM", "protocol": "SSH", "transport": "ws", "path": "/ssh", "ports": "80,443"})
+                    json={"name": "SSH DOM", "protocol": "SSH", "transport": "raw", "ports": "22,80,443"})
     cfg_id = r.json()["id"]
     r = client.post("/api/clients/", headers=h,
-                    json={"username": "domc@ct", "config_id": cfg_id, "days": 30, "quota_gb": 5})
+                    json={"username": "domc1", "config_id": cfg_id, "days": 30, "quota_gb": 5,
+                          "password": "DomPass12", "connection_type": "all"})
+    assert r.status_code == 200, r.text
     assert "vpn.mondomaine.cm" in r.json()["uri"], r.json()["uri"]
     cfg_mod.get_settings.cache_clear()
 

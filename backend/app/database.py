@@ -14,6 +14,21 @@ else:
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
+def ensure_columns():
+    """Lightweight, honest auto-migration: adds columns introduced by new validated
+    features to EXISTING databases (PostgreSQL and SQLite). create_all() only
+    creates missing TABLES, never missing columns — without this, upgrading a
+    production database would crash on the first query using a new column."""
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    if "clients" in insp.get_table_names():
+        cols = {c["name"] for c in insp.get_columns("clients")}
+        if "connection_type" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE clients ADD COLUMN connection_type VARCHAR(16)"))
+
+ensure_columns()
+
 def get_db():
     db = SessionLocal()
     try:

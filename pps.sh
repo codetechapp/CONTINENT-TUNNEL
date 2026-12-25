@@ -142,7 +142,7 @@ touch /etc/slowdns/nsdomain
 function show_tns() {
 clear
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-echo -e "${LN}┃${NC} ${BG}      🜲 PPS_TECH TERMS & CONDITIONS PANEL       ${NC} ${LN}┃${NC}"
+echo -e "${LN}┃${NC} ${BG}      🜲 PPS TECH TERMS & CONDITIONS PANEL       ${NC} ${LN}┃${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${GR}Welcome to CONTINENT TUNNEL Services!${NC}"
@@ -157,9 +157,9 @@ echo -e "${LN}┃${NC} [*] Terms may change anytime without notice."
 echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo -e "${LN}┃${NC} [01] • Accept Terms"
 echo -e "${LN}┃${NC} [02] • Decline & Exit"
-echo -e "${LN}┃${NC}  by 🜲 PPS_TECH ☑️"
+echo -e "${LN}┃${NC}  by 🜲 PPS TECH ☑️"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
+echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲 PPS TECH ━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo
 read -p "  Select an option : " opt
 echo ""
@@ -228,7 +228,7 @@ echo -e "${LN}┃${NC} ${RD}Domain resolves to: $domain_ip${NC}"
 echo -e "${LN}┃${NC} ${RD}VPS public IP is : $MYIP${NC}"
 echo -e "${LN}┃${NC} ${RD}Please fix your DNS settings and try again.${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
+echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲 PPS TECH ━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -n 1 -s -r -p " Press any key to return to the menu..."
 add_domain
@@ -274,9 +274,9 @@ echo -e "${LN}┃${NC} Domain has been set successfully!"
 echo -e "${LN}┃${NC} Main Domain: ${domain}"
 echo -e "${LN}┃${NC} NS Domain: $Nameserver"
 echo -e "${LN}┃${NC}"
-echo -e "${LN}┃${NC} AutoScript by 🜲 PPS_TECH"
+echo -e "${LN}┃${NC} AutoScript by 🜲 PPS TECH 🜲"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
+echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲 PPS TECH ━━━━━━━━━━━━━━━━━━━━●${NC}"
 sleep 4
 echo " [*] Installation started...."
 sleep 3
@@ -443,7 +443,7 @@ echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━
 echo -e "${LN}┃${NC} ${BG}            INSTALLATION COMPLETE ☑️            ${NC} ${LN}┃${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-echo -e "${LN}┃${NC} ${GR}Congratulations! PPS_TECH AUTOSCRIPT is ready.${NC}"
+echo -e "${LN}┃${NC} ${GR}Congratulations! CONTINENT TUNNEL is ready.${NC}"
 echo -e "${LN}┃${NC}"
 echo -e "${LN}┃${NC} Domain: ${domain}"
 echo -e "${LN}┃${NC} VPS IP: ${MYIP}"
@@ -453,9 +453,9 @@ elif [ -f /etc/ct/webpanel/port ]; then
 echo -e "${LN}┃${NC} Web Panel: https://${MYIP}/ (domaine requis pour HTTPS)"
 fi
 echo -e "${LN}┃${NC} Enjoy secure VPN services!"
-echo -e "${LN}┃${NC} AutoScript by 🜲 PPS_TECH"
+echo -e "${LN}┃${NC} AutoScript by 🜲 PPS TECH 🜲"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
+echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲 PPS TECH ━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo
 }
 
@@ -478,7 +478,7 @@ if [[ -f /etc/xray/port_info ]]; then
 cat /etc/xray/port_info
 fi
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
+echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲 PPS TECH ━━━━━━━━━━━━━━━━━━━━●${NC}"
 }
 
 enable_bbr() {
@@ -521,9 +521,9 @@ pps_completed
 cleanner
 echo "🜲 CONTINENT TUNNEL has been successfully installed ☑️😼."
 echo "Installation finished☑️. Server will auto reboot in 10 seconds."
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
-echo "by 🜲 PPS_TECH "
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
+echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲 PPS TECH ━━━━━━━━━━━━━━━━━━━━●${NC}"
+echo "by 🜲 PPS TECH "
+echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲 PPS TECH ━━━━━━━━━━━━━━━━━━━━●${NC}"
 sleep 10
 reboot
 }

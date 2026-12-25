@@ -16,6 +16,32 @@ def check_username(v: str) -> str:
         raise ValidationError("Username must contain @")
     return v
 
+# VPN client usernames (the VPN credential itself, NOT a panel account):
+# plain identifiers like the original script — no @ required.
+VPN_USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{2,31}$")
+# SSH usernames become REAL system users — Ubuntu useradd NAME_REGEX compatible.
+SYSTEM_USERNAME_RE = re.compile(r"^[a-z][a-z0-9_.\-]{2,31}$")
+
+def check_vpn_username(v: str, system: bool = False) -> str:
+    """VPN client identifier. system=True → must be a valid Linux username (SSH)."""
+    if not v:
+        raise ValidationError("Username is required")
+    if system:
+        if not SYSTEM_USERNAME_RE.match(v):
+            raise ValidationError("SSH username: 3-32 chars, lowercase letters/digits/._- and must start with a letter (Linux system user)")
+        return v
+    if not VPN_USERNAME_RE.match(v):
+        raise ValidationError("Username: 3-32 chars (letters, digits, ._-), must start with a letter or digit")
+    return v
+
+def check_ssh_password(v: str) -> str:
+    """SSH password travels through chpasswd ('user:pass' lines) — no ':' or newlines."""
+    if not v or len(v) < 4 or len(v) > 64:
+        raise ValidationError("Password must be 4-64 characters")
+    if any(c in v for c in ":\n\r "):
+        raise ValidationError("Password must not contain spaces, ':' or line breaks")
+    return v
+
 def check_password(v: str) -> str:
     if not v or len(v) < 6 or len(v) > 256:
         raise ValidationError("Password must be 6-256 characters")
