@@ -170,41 +170,130 @@ PROTOCOL_FIELDS = {
         {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
         {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
     ]},
-    "UDP-Custom": {"validated": False, "fields": [
-        {"name": "username", "label": "Username", "type": "text", "required": True},
-        {"name": "password", "label": "Password", "type": "text", "required": True},
-        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
-        {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
-    ]},
-    "ZiVPN": {"validated": False, "fields": [
-        {"name": "username", "label": "Username", "type": "text", "required": True},
+    "UDP-Custom": {"validated": True, "fields": [
+        {"name": "username", "label": "Username", "type": "text", "required": True,
+         "help": "same identifiers as SSH — UDP Custom authenticates against the real system accounts"},
         {"name": "password", "label": "Password", "type": "text", "required": True,
-         "help": "must be unique — it IS the engine authentication key"},
+         "help": "4-64 chars, no spaces and no ':'"},
         {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
-        {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
+        {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50,
+         "help": "traffic note: this engine version has no reliable per-user measurement — documented, never simulated"},
+    ]},
+    "ZiVPN": {"validated": True, "fields": [
+        {"name": "username", "label": "Username", "type": "text", "required": True,
+         "help": "label of the account in the panel and in /etc/zivpn/user.txt"},
+        {"name": "password", "label": "Password", "type": "text", "required": True,
+         "help": "must be GLOBALLY unique — it IS the engine authentication key (port UDP 5667)"},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50,
+         "help": "traffic note: this engine version has no reliable per-user measurement — documented, never simulated"},
     ]},
 }
 
 
 def validate_client_fields(protocol: str, data: dict) -> tuple[dict, str]:
     """Central server-side validation of client-creation fields, per protocol.
-    Returns (clean_fields, error). SSH logic validated by the owner 2026-12-25."""
-    if protocol != "SSH":
-        return dict(data), ""  # other protocols: existing flows, validated progressively
+    Returns (clean_fields, error). Owner-validated logic (2026-12-25):
+    SSH, UDP-Custom, ZiVPN, VLESS, VMess, Trojan."""
     from ..validation import check_vpn_username, check_ssh_password, ValidationError
-    if data.get("transport"):
-        return {}, "SSH has no 'transport' field — choose a connection type (direct/payload/ws-tls)"
-    if data.get("path"):
-        return {}, "SSH has no 'PATH' field — that field belongs to ws/grpc/xhttp protocols"
+    if protocol == "SSH":
+        if data.get("transport"):
+            return {}, "SSH has no 'transport' field — choose a connection type (direct/payload/ws-tls)"
+        if data.get("path"):
+            return {}, "SSH has no 'PATH' field — that field belongs to ws/grpc/xhttp protocols"
+        try:
+            username = check_vpn_username(data.get("username") or "", system=True)
+            password = check_ssh_password(data.get("password") or "")
+        except ValidationError as e:
+            return {}, str(e)
+        ctype = data.get("connection_type") or "all"
+        if ctype not in ("all", "direct", "payload", "ws-tls"):
+            return {}, "Connection type must be one of: all, direct, payload, ws-tls"
+        return {"username": username, "password": password, "connection_type": ctype}, ""
+    if protocol == "UDP-Custom":
+        # Validated: UDP Custom shares the SSH system accounts — same strict rules.
+        if data.get("transport") or data.get("path"):
+            return {}, "UDP-Custom has no 'transport' and no 'PATH' fields"
+        try:
+            username = check_vpn_username(data.get("username") or "", system=True)
+            password = check_ssh_password(data.get("password") or "")
+        except ValidationError as e:
+            return {}, str(e)
+        return {"username": username, "password": password}, ""
+    if protocol == "ZiVPN":
+        if data.get("transport") or data.get("path"):
+            return {}, "ZiVPN has no 'transport' and no 'PATH' fields"
+        try:
+            username = check_vpn_username(data.get("username") or "", system=False)
+            password = check_ssh_password(data.get("password") or "")
+        except ValidationError as e:
+            return {}, str(e)
+        return {"username": username, "password": password}, ""
+    if protocol in ("VLESS", "VMess", "Trojan"):
+        return _validate_xray_fields(protocol, data)
+    return dict(data), ""  # remaining protocols: validated progressively
+
+
+# Transports REALLY wired in the owner's engine config (verified in
+# module/xray_config_full.json): nothing else is ever offered.
+XRAY_TRANSPORTS_WIRED = {
+    "VLESS": ["ws", "grpc", "xhttp"],   # xhttp inbound 15000 exists for VLESS only
+    "VMess": ["ws", "grpc"],
+    "Trojan": ["ws", "grpc"],
+}
+
+def _validate_xray_fields(protocol: str, data: dict) -> tuple[dict, str]:
+    from ..validation import check_vpn_username, ValidationError
     try:
-        username = check_vpn_username(data.get("username") or "", system=True)
-        password = check_ssh_password(data.get("password") or "")
+        username = check_vpn_username(data.get("username") or "", system=False)
     except ValidationError as e:
         return {}, str(e)
-    ctype = data.get("connection_type") or "all"
-    if ctype not in ("all", "direct", "payload", "ws-tls"):
-        return {}, "Connection type must be one of: all, direct, payload, ws-tls"
-    return {"username": username, "password": password, "connection_type": ctype}, ""
+    chosen_password = None
+    if protocol == "Trojan" and data.get("password"):
+        from ..validation import check_ssh_password as _cp
+        try:
+            chosen_password = _cp(data["password"])
+        except ValidationError as e:
+            return {}, str(e)
+    transport = data.get("transport") or "ws"  # wired standard default when omitted
+    wired = list(XRAY_TRANSPORTS_WIRED[protocol])
+    if protocol == "VLESS" and data.get("_reality_available"):
+        wired.append("reality")  # offered ONLY when the Reality inbound is really configured
+    if transport not in wired:
+        return {}, f"Transport for {protocol} must be one of: {', '.join(wired)} (only what is really wired in the engine)"
+    out = {"username": username, "transport": transport}
+    if chosen_password:
+        out["password"] = chosen_password
+    if transport == "reality":
+        out["security"] = "reality"
+        out["sni"] = (data.get("sni") or "").strip() or None
+        return out, ""
+    if transport == "ws":
+        security = data.get("security") or "tls"
+        if security not in ("tls", "none"):
+            return {}, "Security for ws must be 'tls' (443) or 'none' (80)"
+        out["security"] = security
+        path = (data.get("path") or "").strip() or None
+        if path is not None:
+            if not path.startswith("/") or " " in path or len(path) > 255:
+                return {}, "PATH must start with / and contain no spaces"
+        out["path"] = path
+        out["sni"] = (data.get("sni") or "").strip() or None
+        return out, ""
+    if transport == "xhttp":
+        out["security"] = "tls"
+        path = (data.get("path") or "").strip() or None
+        if path is not None and (not path.startswith("/") or " " in path):
+            return {}, "PATH must start with / and contain no spaces"
+        out["path"] = path
+        out["sni"] = (data.get("sni") or "").strip() or None
+        return out, ""
+    # grpc — TLS on 443, serviceName fixed by the engine, no PATH field at all
+    if data.get("path"):
+        return {}, f"gRPC has no 'PATH' field — the serviceName is fixed by the engine ({protocol.lower()}-grpc)"
+    out["security"] = "tls"
+    out["sni"] = (data.get("sni") or "").strip() or None
+    return out, ""
 
 
 def ssh_connection_card(domain: str, username: str, password: str, connection_type: str,

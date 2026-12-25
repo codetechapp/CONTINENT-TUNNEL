@@ -15,6 +15,18 @@ from app.main import app
 from app.models import User, Client, VpnConfig
 from app.auth import hash_password
 
+import pytest as _pytest
+import app.routes.clients as _clients_mod
+
+@_pytest.fixture(autouse=True)
+def _xray_engine_mocked(monkeypatch):
+    """These tests exercise lifecycle/quota/audit, not the engine boundary —
+    the Xray engine itself is tested for REAL in test_xray_validated.py."""
+    monkeypatch.setattr(_clients_mod.xray_accounts, "add_client", lambda *a, **k: (True, "xray engine (mocked): account added"))
+    monkeypatch.setattr(_clients_mod.xray_accounts, "remove_client", lambda *a, **k: (True, "xray engine (mocked): removed"))
+    monkeypatch.setattr(_clients_mod.xray_accounts, "reality_available", lambda *a, **k: (False, None))
+
+
 @pytest.fixture
 def client():
     engine = create_engine("sqlite:///" + tempfile.mktemp(suffix=".db"))
@@ -79,9 +91,12 @@ def test_client_full_lifecycle(client):
 def test_invalid_inputs_rejected(client):
     h = login(client)
     cfg_id = client.get("/api/configs/", headers=h).json()[0]["id"]
-    # no @
-    r = client.post("/api/clients/", headers=h, json={"username": "bad", "config_id": cfg_id, "days": 30, "quota_gb": 1})
-    assert r.status_code == 400
+    # owner-validated logic: client usernames are PLAIN (v1 style) — no @ required,
+    # but genuinely invalid usernames are still refused server-side
+    r = client.post("/api/clients/", headers=h, json={"username": "x", "config_id": cfg_id, "days": 30, "quota_gb": 1})
+    assert r.status_code == 400  # too short
+    r = client.post("/api/clients/", headers=h, json={"username": "<script>", "config_id": cfg_id, "days": 30, "quota_gb": 1})
+    assert r.status_code == 400  # invalid characters
     # negative days
     r = client.post("/api/clients/", headers=h, json={"username": "ok@x", "config_id": cfg_id, "days": -5, "quota_gb": 1})
     assert r.status_code == 400

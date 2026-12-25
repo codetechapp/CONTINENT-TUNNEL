@@ -186,3 +186,145 @@ def proc_io_bytes_for_uid(uid: int) -> int:
         except (FileNotFoundError, ProcessLookupError, PermissionError, ValueError):
             continue
     return total
+
+
+# ── ZiVPN engine (owner-validated logic, 2026-12-25) ─────────────────────────
+# Real engine: /etc/zivpn/config.json (auth.config = list of passwords, the
+# password IS the authentication key) + /etc/zivpn/user.txt ("user pass expiry").
+# Provisioning/suspension/deletion edit the REAL engine files and restart the
+# service — same behavior as the original script, centralized in the backend.
+import json as _json
+
+ZIVPN_CONFIG = "/etc/zivpn/config.json"
+ZIVPN_USERS = "/etc/zivpn/user.txt"
+
+
+def zivpn_available() -> tuple:
+    if not os.path.exists(ZIVPN_CONFIG):
+        return False, f"{ZIVPN_CONFIG} not found — ZiVPN engine is not installed on this host"
+    if os.geteuid() != 0:
+        return False, "requires root on the VPS"
+    return True, ""
+
+
+def zivpn_load_users() -> dict:
+    users = {}
+    try:
+        with open(ZIVPN_USERS) as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 3:
+                    users[parts[0]] = {"password": parts[1], "expiry": parts[2]}
+    except FileNotFoundError:
+        pass
+    except PermissionError:
+        pass
+    return users
+
+
+def zivpn_password_in_use(password: str) -> bool:
+    """REAL global-uniqueness check against the engine config (auth.config)."""
+    try:
+        with open(ZIVPN_CONFIG) as f:
+            cfg = _json.load(f)
+        return password in (cfg.get("auth", {}).get("config") or [])
+    except Exception:
+        return False
+
+
+def _zivpn_write_users(users: dict) -> tuple:
+    try:
+        os.makedirs(os.path.dirname(ZIVPN_USERS), exist_ok=True)
+        with open(ZIVPN_USERS, "w") as f:
+            for uname, info in users.items():
+                f.write(f"{uname} {info['password']} {info['expiry']}\n")
+        return True, ""
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)
+
+
+def _zivpn_config_password(password: str, add: bool) -> tuple:
+    try:
+        with open(ZIVPN_CONFIG) as f:
+            cfg = _json.load(f)
+        lst = cfg.setdefault("auth", {}).setdefault("config", [])
+        if add and password not in lst:
+            lst.append(password)
+        if not add:
+            cfg["auth"]["config"] = [p for p in lst if p != password]
+        with open(ZIVPN_CONFIG, "w") as f:
+            _json.dump(cfg, f, indent=2)
+        return True, ""
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)
+
+
+def _zivpn_restart() -> tuple:
+    ok, out = _run(["systemctl", "restart", "zivpn"])
+    return ok, ("zivpn service restarted" if ok else f"systemctl restart zivpn: {out}")
+
+
+def provision_zivpn_user(username: str, password: str, days: int) -> tuple:
+    ok, why = zivpn_available()
+    if not ok:
+        return False, why
+    users = zivpn_load_users()
+    if username in users:
+        return False, f"ZiVPN user '{username}' already exists in the engine"
+    if zivpn_password_in_use(password):
+        return False, "This password is already used in the ZiVPN engine (it IS the auth key)"
+    expiry = _expiry(days)
+    users[username] = {"password": password, "expiry": expiry}
+    ok1, e1 = _zivpn_write_users(users)
+    if not ok1:
+        return False, f"user.txt: {e1}"
+    ok2, e2 = _zivpn_config_password(password, add=True)
+    if not ok2:
+        return False, f"config.json: {e2}"
+    _zivpn_restart()
+    return True, f"ZiVPN user {username} provisioned (UDP 5667, expires {expiry})"
+
+
+def suspend_zivpn_user(username: str, password: str) -> tuple:
+    ok, why = zivpn_available()
+    if not ok:
+        return False, why
+    ok1, e1 = _zivpn_config_password(password, add=False)  # auth refused, account kept
+    if not ok1:
+        return False, e1
+    _zivpn_restart()
+    return True, "auth key removed from engine (suspended)"
+
+
+def resume_zivpn_user(username: str, password: str) -> tuple:
+    ok, why = zivpn_available()
+    if not ok:
+        return False, why
+    ok1, e1 = _zivpn_config_password(password, add=True)
+    if not ok1:
+        return False, e1
+    _zivpn_restart()
+    return True, "auth key restored in engine (active)"
+
+
+def delete_zivpn_user(username: str, password: str) -> tuple:
+    ok, why = zivpn_available()
+    if not ok:
+        return False, why
+    users = zivpn_load_users()
+    users.pop(username, None)
+    _zivpn_write_users(users)
+    _zivpn_config_password(password, add=False)
+    _zivpn_restart()
+    return True, "ZiVPN account removed from engine"
+
+
+# ── UDP-Custom engine ────────────────────────────────────────────────────────
+# Validated: UDP Custom authenticates against the SAME system accounts as SSH
+# (real PAM/passwd users) and serves the UDP 1-65535 range (5667 excluded when
+# ZiVPN is installed — honest conflict handling in setup_udp.sh).
+
+def udp_custom_service_status() -> tuple:
+    ok, out = _run(["systemctl", "is-active", "udp-custom"])
+    return ok, ("udp-custom service active (range 1-65535)" if ok
+                else f"udp-custom service NOT active: {out} — account created, start the engine from the system menu")
