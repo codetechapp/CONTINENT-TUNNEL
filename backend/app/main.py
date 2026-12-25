@@ -21,6 +21,16 @@ except Exception:
     pass  # fresh DBs already have it via create_all
 
 app = FastAPI(title="CONTINENT TUNNEL", version="2.1.0")
+
+# Loud, honest warning when development defaults are still in use in production.
+from .config import get_settings as _gs
+_s = _gs()
+if "change-me" in _s.database_url or _s.jwt_secret.startswith("change-me"):
+    import logging as _logging
+    _logging.getLogger("ct").warning(
+        "DEVELOPMENT DEFAULT SECRETS IN USE — set CT_DATABASE_URL / CT_SECRET_KEY / "
+        "CT_JWT_SECRET (the installer writes them to /etc/ct/backend.env). "
+        "Never expose this instance publicly with default secrets.")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 register_error_handlers(app)
 

@@ -92,3 +92,24 @@ def test_no_legacy_ssh_ports_in_active_code():
 def test_nginx_exposes_ssh_on_80_and_443():
     conf = (REPO / "module/nginx.conf").read_text(encoding="utf-8")
     assert conf.count("location /ssh") == 2, "nginx must expose /ssh on both 80 and 443"
+
+
+# --- Cycle 2: custom TLS/NTLS ports must produce correct URIs (docs/port_info) ---
+def test_custom_tls_ntls_ports_uris():
+    import base64, json as _json
+    from app.routes.clients import _security_for_ports, _first_port
+    assert _security_for_ports("2083") == "tls" and _first_port("2083") == 2083
+    assert _security_for_ports("2082") == "none" and _first_port("2082") == 2082
+    assert _security_for_ports("2087") == "tls"
+    assert _security_for_ports("2086") == "none"
+    assert _security_for_ports("443") == "tls" and _first_port("443") == 443
+    assert _security_for_ports("80") == "none" and _first_port("80") == 80
+    assert _security_for_ports("") == "tls" and _first_port("") == 0
+    assert _security_for_ports("1-65535") == "tls" and _first_port("1-65535") == 0
+    # end-to-end through the API: VLESS custom TLS 2083 -> vless://...:2083...security=tls
+    from app.services.protocols import generate_credentials, build_client_uri
+    creds = generate_credentials("VLESS")
+    uri = build_client_uri("VLESS", "d.com", 2083, creds, "ws", "/p", "tls")
+    assert ":2083" in uri and "security=tls" in uri
+    uri2 = build_client_uri("VLESS", "d.com", 2082, creds, "ws", "/p", "none")
+    assert ":2082" in uri2 and "security=none" in uri2

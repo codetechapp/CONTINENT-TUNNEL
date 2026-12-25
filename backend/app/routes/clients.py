@@ -29,6 +29,22 @@ class QuotaIn(BaseModel):
 def _own_or_super(actor: User, owner_id: str) -> bool:
     return actor.role == "super_admin" or actor.id == owner_id
 
+# TLS ports per docs/port_info convention (standard + custom)
+TLS_PORTS = {"443", "2053", "2083", "2087", "2081", "8443"}
+
+def _security_for_ports(ports: str | None) -> str:
+    parts = [x for x in (ports or "").replace(" ", "").split(",") if x]
+    concrete = [x for x in parts if x.isdigit()]  # ranges like 1-65535 don't determine security
+    if not concrete or any(x in TLS_PORTS for x in concrete):
+        return "tls"
+    return "none"
+
+def _first_port(ports: str | None) -> int:
+    for x in (ports or "").replace(" ", "").split(","):
+        if x.isdigit() and 1 <= int(x) <= 65535:
+            return int(x)
+    return 0  # 0 = standard convention inside build_client_uri
+
 def _get_client_scoped(db: Session, actor: User, client_id: str) -> Client:
     c = db.query(Client).filter(Client.id == client_id).first()
     if not c:
@@ -78,8 +94,8 @@ def create_client(body: CreateClientIn, req: Request, actor: User = Depends(curr
         if not ok_eng:
             engine_detail = f"engine_warning: {detail}"
     domain = get_settings().panel_domain or "panel.local"
-    uri = build_client_uri(cfg.protocol, domain, 0, creds, cfg.transport, cfg.path,
-                           security="tls" if "tls" in (cfg.ports or "443") or "443" in (cfg.ports or "443") else "none")
+    uri = build_client_uri(cfg.protocol, domain, _first_port(cfg.ports), creds, cfg.transport, cfg.path,
+                           security=_security_for_ports(cfg.ports))
     out = {"id": c.id, "username": c.username, "uri": uri, "expires_at": c.expires_at.isoformat(),
            "quota_bytes": c.quota_bytes, "used_bytes": 0}
     if engine_detail is not None:

@@ -132,7 +132,7 @@ python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
 cd backend && ../.venv/bin/python -m pytest tests/ -q
 ```
 
-**Résultat : 44 passed** (Python 3.11) :
+**Résultat : 49 passed** (Python 3.11) :
 - cycle de vie client complet (create → list → suspend → resume → renew → quota → credentials → delete)
 - **moteur SSH réel** : un client SSH déclenche `useradd` + `chpasswd` (username système valide, sans `@`), suspend = `usermod -L`, resume = `-U`, renew = `-e`, delete = `userdel` — prouvé par tests statefuls ; un échec moteur est **rapporté** (`engine_warning`), jamais maquillé en succès
 - **specs de ports verrouillées** : SSH renvoie username/password + port_direct 22 / port_payload 80 / port_ws_tls 443 ; UDP-Custom `1-65535` ; VMess/VLESS TLS 443 / NTLS 80 ; aucun 109/8880 dans les surfaces clients ; nginx `/ssh` sur 80 et 443
@@ -163,7 +163,7 @@ bash tests/e2e_smoke.sh 8770
 3. **Comptabilisation trafic** : réelle via Xray access log (jamais inventée) ; SSH = bannière `issue`/profile.d ; protocoles sans bannière serveur = limitation documentée, pas simulée.
 4. **Ubuntu 18.04 / Debian 10** : bootstrap Python 3.12 via `uv` en place, non exécuté sur ces OS ici (voir `docs/COMPATIBILITY.md`). sing-box sur glibc 2.27 peut échouer — l'installateur vérifie et signale au lieu de prétendre réussir.
 5. **webpanel v1** (`module/webpanel`) : conservé pour compatibilité ; le panel officiel est `panel/` (nouveau).
-6. **Provisioning Xray par client** : le moteur Xray tourne avec sa config locale (inbounds 127.0.0.1 + routage nginx) ; l'ajout dynamique de comptes par client dans la config Xray n'est pas encore automatisé (SSH, lui, est provisioning système complet : useradd/chpasswd/usermod/userdel).
+6. **Provisioning par protocole (honnête, complet)** : **SSH = provisioning système complet** (`useradd`/`chpasswd`/`usermod`/`userdel`, prouvé par tests). **VLESS/VMess/Trojan/Shadowsocks** : moteur Xray câblé et routé (inbounds 127.0.0.1 + nginx), mais l'ajout dynamique des comptes clients dans la config Xray n'est pas encore automatisé. **SOCKS / UDP-Custom / ZiVPN** : identifiants générés et stockés (chiffrés), **aucun provisioning moteur automatique** pour l'instant — non déclaré fonctionnel.
 
 ## Documentation
 

@@ -10,8 +10,8 @@ BUFLEN = 4096 * 4
 TIMEOUT = 60
 DEFAULT_HOST = "0.0.0.0:8888"
 RESPONSE = (
-    "HTTP/1.1 200<b><i><font color='blue'> \U0001F73E PPS_TECH</font></b> Connection Established\r\n"
-    "Proxy-Agent: PPS_TECH-Proxy\r\n\r\n"
+    "HTTP/1.1 200<b><i><font color='blue'> \U0001F73E CONTINENT TUNNEL</font></b> Connection Established\r\n"
+    "Proxy-Agent: CONTINENT-TUNNEL\r\n\r\n"
 ).encode("utf-8")
 
 

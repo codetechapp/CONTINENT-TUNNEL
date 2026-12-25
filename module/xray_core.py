@@ -70,7 +70,6 @@ def _create_vmess(username, days):
         f"┃ GRPC :\n┃ <code>{link_grpc}</code>\n"
         f"┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -92,7 +91,6 @@ def _renew_vmess(username, days):
         f"📅 Nouvelle expiry : <b>{new_exp}</b>\n"
         f"➕ Jours ajoutés   : <b>{days}</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -105,7 +103,6 @@ def _delete_vmess(username):
     return True, (
         f"✅ Compte <code>{username}</code> (VMESS) supprimé.\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -142,7 +139,6 @@ def _details_vmess(username):
         f"┃ GRPC :\n┃ <code>{link_grpc}</code>\n"
         f"┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -193,7 +189,6 @@ def _create_vless(username, days):
         f"┃ GRPC :\n┃ <code>{link_grpc}</code>\n"
         f"┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -215,7 +210,6 @@ def _renew_vless(username, days):
         f"📅 Nouvelle expiry : <b>{new_exp}</b>\n"
         f"➕ Jours ajoutés   : <b>{days}</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -228,7 +222,6 @@ def _delete_vless(username):
     return True, (
         f"✅ Compte <code>{username}</code> (VLESS) supprimé.\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -264,7 +257,6 @@ def _details_vless(username):
         f"┃ GRPC :\n┃ <code>{link_grpc}</code>\n"
         f"┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -317,7 +309,6 @@ def _create_socks(username, days):
         f"┃ GRPC :\n┃ <code>{link_grpc}</code>\n"
         f"┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -339,7 +330,6 @@ def _renew_socks(username, days):
         f"📅 Nouvelle expiry : <b>{new_exp}</b>\n"
         f"➕ Jours ajoutés   : <b>{days}</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -352,7 +342,6 @@ def _delete_socks(username):
     return True, (
         f"✅ Compte <code>{username}</code> (SOCKS) supprimé.\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -390,7 +379,6 @@ def _details_socks(username):
         f"┃ GRPC :\n┃ <code>{link_grpc}</code>\n"
         f"┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -437,7 +425,6 @@ def _create_trojan(username, days):
         f"┃ GRPC :\n┃ <code>{link_grpc}</code>\n"
         f"┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -459,7 +446,6 @@ def _renew_trojan(username, days):
         f"📅 Nouvelle expiry : <b>{new_exp}</b>\n"
         f"➕ Jours ajoutés   : <b>{days}</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -472,7 +458,6 @@ def _delete_trojan(username):
     return True, (
         f"✅ Compte <code>{username}</code> (TROJAN) supprimé.\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -504,7 +489,6 @@ def _details_trojan(username):
         f"┃ GRPC :\n┃ <code>{link_grpc}</code>\n"
         f"┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 

@@ -93,7 +93,6 @@ def create_zivpn_account(username, password, days, created_by_id=None):
         f"🖥️ IP: <code>{ip}</code>\n"
         f"🌐 Host: <code>{domain}</code>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -122,7 +121,6 @@ def renew_zivpn_account(username, days, created_by_id=None):
         f"📅 Nouvelle expiry : <b>{new_expiry}</b>\n"
         f"➕ Jours ajoutés   : <b>{days}</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -139,7 +137,6 @@ def delete_zivpn_account(username):
     return True, (
         f"✅ Compte <code>{username}</code> supprimé avec succès.\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -168,6 +165,5 @@ def get_zivpn_account_details(username):
         f"🖥️ IP: <code>{ip}</code>\n"
         f"🌐 Host: <code>{domain}</code>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )

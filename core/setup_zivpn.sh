@@ -66,9 +66,10 @@ systemctl start zivpn.service
 }
 configure_firewall() {
 echo -e "${BLUE}Configuring firewall rules...${NC}"
-local iface
-iface=$(ip -4 route ls | grep default | grep -Po '(?<=dev )(\S+)' | head -1)
-iptables -t nat -A PREROUTING -i "$iface" -p udp --dport 6000:19999 -j DNAT --to-destination :5667
+# ZiVPN serves UDP 5667 only (see docs/port_info). NO wide DNAT here:
+# the previous 6000:19999 -> 5667 rule stole 14000 ports from UDP Custom,
+# which must keep its full 1-65535 range (explicit user requirement).
+iptables -C INPUT -p udp --dport 5667 -j ACCEPT 2>/dev/null || iptables -A INPUT -p udp --dport 5667 -j ACCEPT
 }
 touchfile() {
 touch /etc/zivpn/user.txt

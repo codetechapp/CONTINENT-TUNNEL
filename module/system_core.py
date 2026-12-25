@@ -1,6 +1,6 @@
 import subprocess
 
-BRAND = "🜲 PPS"
+BRAND = "CONTINENT TUNNEL"
 
 def get_vps_status():
     cpu    = subprocess.getoutput("top -bn1 | grep 'Cpu(s)' | awk '{print $2+$4\"%\"}'")
