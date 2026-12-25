@@ -46,10 +46,15 @@ if ! done_ms m2_license; then
   [ -n "$VPS_IP" ] || fail "Cannot determine VPS public IP (network?)"
   RUNWAY_URL="https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main/module/runway.json"
   RUNWAY=$(curl -fsSL --max-time 15 "$RUNWAY_URL") || fail "License server unreachable"
-  echo "$RUNWAY" | python3 - "$KEY" "$VPS_IP" <<'PY' || fail "License rejected (key/IP/expiry)"
+  # NOTE: heredoc supplies the PROGRAM on stdin, so the runway data must travel
+  # via a temp FILE (the previous `echo | python3 - <<PY` piped into a stdin
+  # already consumed by the heredoc → empty read → licence ALWAYS rejected).
+  RUNWAY_FILE=$(mktemp /tmp/ct-runway.XXXXXX)
+  printf '%s' "$RUNWAY" > "$RUNWAY_FILE"
+  python3 - "$KEY" "$VPS_IP" "$RUNWAY_FILE" <<'PY' || { rm -f "$RUNWAY_FILE"; fail "License rejected (key/IP/expiry)"; }
 import json, sys, datetime
-key, ip = sys.argv[1], sys.argv[2]
-try: data = json.load(sys.stdin)
+key, ip, path = sys.argv[1], sys.argv[2], sys.argv[3]
+try: data = json.load(open(path))
 except Exception: sys.exit(1)
 for e in data:
     if e.get("key") == key:
@@ -58,6 +63,7 @@ for e in data:
         sys.exit(0)
 print("unknown key"); sys.exit(1)
 PY
+  rm -f "$RUNWAY_FILE"
   echo "$VPS_IP" | sudo tee "$STATE_DIR/vps_ip" >/dev/null
   milestone m2_license
 fi
@@ -81,7 +87,12 @@ if ! done_ms m4_domain; then
   VPS_IP=$(cat "$STATE_DIR/vps_ip")
   RES=""
   for i in 1 2 3 4 5; do
-    RES=$(dig +short "$DOMAIN" @1.1.1.1 2>/dev/null | grep -E '^[0-9.]+$' | head -n1)
+    # getent works on every glibc system (dig/dnsutils is only installed later,
+    # in M5 — using it here made the DNS check always fail on minimal images).
+    RES=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{print $1; exit}')
+    if [ -z "$RES" ] && command -v dig >/dev/null 2>&1; then
+      RES=$(dig +short "$DOMAIN" @1.1.1.1 2>/dev/null | grep -E '^[0-9.]+$' | head -n1)
+    fi
     [ "$RES" = "$VPS_IP" ] && break
     log "DNS not ready ($i/5): '$RES' != '$VPS_IP' — waiting 30s..."
     sleep 30
@@ -99,7 +110,7 @@ if ! done_ms m5_services; then
   apt-get update -y
   DEBIAN_FRONTEND=noninteractive apt-get install -y nginx dropbear stunnel4 squid \
     openvpn fail2ban postgresql python3 python3-pip python3-venv unzip curl jq \
-    certbot python3-certbot-nginx dnsutils
+    certbot python3-certbot-nginx dnsutils iproute2
   # Python >= 3.8 required (Ubuntu 18.04 ships 3.6, Debian 10 ships 3.7 → bootstrap uv)
   PYV=$(python3 -c 'import sys; print(sys.version_info[1])' 2>/dev/null || echo 0)
   PYMAJ=$(python3 -c 'import sys; print(sys.version_info[0])' 2>/dev/null || echo 0)
@@ -183,6 +194,7 @@ if ! done_ms m6b_protocols; then
 
   # 1) Dropbear — internal backend ONLY on 8888 (never announced to clients).
   #    Clients reach it exclusively through nginx /ssh on 80 (payload) and 443 (WSS).
+  [ -f /etc/default/dropbear ] && [ ! -f "$STATE_DIR/dropbear.default.bak" ] && cp -f /etc/default/dropbear "$STATE_DIR/dropbear.default.bak"
   cat > /etc/default/dropbear <<DROP
 NO_START=0
 DROPBEAR_PORT=8888
@@ -270,7 +282,13 @@ if ! done_ms m7_backend; then
     sudo -u postgres createdb -O continent continent
   CT_PYTHON=$(cat "$STATE_DIR/python_bin" 2>/dev/null || echo python3)
   "$CT_PYTHON" -m venv /opt/ct-venv || fail "venv failed"
-  /opt/ct-venv/bin/pip install -q -r backend/requirements.txt || fail "pip install failed"
+  # The systemd unit runs from /opt/continent-tunnel/backend — the package must
+  # live there (the git clone can be anywhere, e.g. /root/CONTINENT-TUNNEL).
+  mkdir -p /opt/continent-tunnel
+  cp -a "$PKG_DIR/backend" "$PKG_DIR/panel" /opt/continent-tunnel/ || fail "cannot copy backend/panel to /opt/continent-tunnel"
+  [ -d "$PKG_DIR/terminal" ] && cp -a "$PKG_DIR/terminal" /opt/continent-tunnel/
+  [ -d "$PKG_DIR/tools" ] && cp -a "$PKG_DIR/tools" /opt/continent-tunnel/
+  /opt/ct-venv/bin/pip install -q -r /opt/continent-tunnel/backend/requirements.txt || fail "pip install failed"
 
   # Backend environment: generated secrets, NEVER defaults ('change-me') in production.
   umask 077
@@ -300,7 +318,7 @@ ENV
   done
   set -a; . "$STATE_DIR/backend.env"; set +a
   /opt/ct-venv/bin/python - "$SA_USER" "$SA_PASS" <<'PY' || fail "super-admin creation failed"
-import sys; sys.path.insert(0, "backend")
+import sys; sys.path.insert(0, "/opt/continent-tunnel/backend")
 from app.database import SessionLocal, engine, Base
 from app.models import User
 from app.auth import hash_password
@@ -349,8 +367,11 @@ systemctl is-active ws-dropbear >/dev/null || fail "ws-dropbear not running"
 systemctl is-active xray >/dev/null || fail "xray not running"
 nginx -t >/dev/null 2>&1 || fail "nginx config invalid"
 DOMAIN=$(cat "$STATE_DIR/domain")
+# certbot produces either one server block (80+443 together) or two — nginx_wire
+# wires every SERVING block, so 1 location /ssh per serving block is correct (1 or 2).
 SSH_LOCS=$(grep -c "location /ssh" /etc/nginx/sites-available/ct-panel 2>/dev/null || echo 0)
-[ "$SSH_LOCS" -ge 2 ] || fail "nginx /ssh missing on :80 and :443 (found $SSH_LOCS) — SSH Payload/WS would NOT work"
+[ "$SSH_LOCS" -ge 1 ] || fail "nginx /ssh missing (found $SSH_LOCS) — SSH Payload/WS would NOT work"
+ss -ltn 2>/dev/null | grep -q ":443 " || fail "nothing listening on 443 (TLS panel + SSH WSS would NOT work)"
 curl -fsS http://127.0.0.1:8000/health >/dev/null || fail "backend health check failed"
 curl -fsSk "https://$DOMAIN/health" >/dev/null 2>&1 && log "HTTPS panel OK: https://$DOMAIN/" || log "WARN: https://$DOMAIN/health not reachable yet (check DNS/proxy)"
 milestone m9_done

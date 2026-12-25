@@ -73,7 +73,7 @@ super_admin_menu() {
   echo -e "${BLUE}│${NC} b) Reset credentials of an account    ${BLUE}│${NC}"
   echo -e "${BLUE}│${NC} c) Audit log (last events)            ${BLUE}│${NC}"
   echo -e "${BLUE}│${NC} d) Uninstall CONTINENT TUNNEL         ${BLUE}│${NC}"
-  echo -e "${BLUE}│${NC} b) Back                               ${BLUE}│${NC}"
+  echo -e "${BLUE}│${NC} e) Back                               ${BLUE}│${NC}"
   echo -e "${BLUE}└──────────────────────────────────────────┘${NC}"
   read -rp "Choice: " sc
   case "$sc" in
@@ -82,13 +82,13 @@ super_admin_menu() {
        read -rp "New password (empty = generate): " np
        RID=$(api "/api/users/?q=$tu" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p' | head -n1)
        if [ -n "$RID" ]; then
-         api "POST" >/dev/null 2>&1 # placeholder no-op
          curl -s -X POST -H "Authorization: Bearer ${CT_TOKEN:-}" -H 'Content-Type: application/json' \
            -d "{\"password\":\"$np\"}" "http://127.0.0.1:8000/api/users/$RID/reset-password"
          echo
        else echo "Account not found"; fi ;;
     c) api "/api/audit/?per=20" | head -c 3000; echo ;;
     d) bash installer/uninstall.sh ;;
+    e) return ;;
     *) return ;;
   esac
 }

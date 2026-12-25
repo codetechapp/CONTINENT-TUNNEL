@@ -5,3 +5,4 @@ __pycache__/
 smoke*.db
 e2e.db
 CONTINENT_TUNNEL.zip
+images/

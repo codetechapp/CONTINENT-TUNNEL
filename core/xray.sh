@@ -48,7 +48,7 @@ systemctl enable --now chronyd
 systemctl restart chronyd
 fi
 fi
-timedatectl set-timezone Asia/Kuala_Lumpur
+timedatectl set-timezone Africa/Douala
 }
 install_dependencies() {
 log "Installing build/runtime dependencies"

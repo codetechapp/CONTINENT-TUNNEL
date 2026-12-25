@@ -3,7 +3,7 @@ import json
 import os
 from datetime import datetime, timedelta
 
-BRAND = "🜲 PPS TECH"
+BRAND = "CONTINENT TUNNEL"
 
 # Linux only stores password *hashes* (/etc/shadow), never the plaintext.
 # To be able to re-display the exact creation format later (list ->
@@ -86,7 +86,6 @@ def _format_account_block(username, password, expiry, ip, domain, slowdns_pub, n
         f"OpenVPN UDP      : https://{domain}/ovpn/{domain}-udp.ovpn\n"
         f"Save Link Account: https://{domain}/ovpn/ssh-{username}.txt\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -158,7 +157,6 @@ def get_ssh_account_details(username):
         f"🔐 Statut   : {status}\n"
         f"🔗 Sessions : <b>{sessions}</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Développé par 🜲 PPS TECH.✅\n"
         f" ━━━━━━━━━━━━━━━━━━━━━━━━"
     )
 

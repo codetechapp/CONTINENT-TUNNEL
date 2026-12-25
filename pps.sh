@@ -31,7 +31,7 @@ mkdir -p /etc/ct
 export MYIP="$(resolve_ipv4)"
 echo "${MYIP}" > /etc/ct/ipv4
 
-readonly TIMEZONE="Asia/Kuala_Lumpur"
+readonly TIMEZONE="Africa/Douala"
 
 # --- Local package resolution -------------------------------------------
 # pps.sh now installs core/menu/module files from the local package folder

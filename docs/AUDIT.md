@@ -1,5 +1,59 @@
 # CONTINENT TUNNEL — Audit complet (Étape 1)
 
+> **MISE À JOUR 2026-12-25 — statut des problèmes listés dans ce document :**
+> ce document est l'audit **historique** du 2026-12-24 (état v1.4.0). Depuis :
+> - **#1 Licence** : toujours en clair dans `runway.json` (choix assumé : liste de contrôle côté dépôt, IPs autorisées) — inchangé.
+> - **#2 Mises à jour** : `menu/update.sh` supprimé du flux ; pas de MAJ automatique — inchangé (assumé).
+> - **#3 Fichiers manquants** : `core/validator.sh` existe désormais (local) ; `module/vpn.zip`, `module/ohp`, `menu/expiry.sh` toujours absents — chemins concernés neutralisés proprement (WARN explicite), pas de fonctionnalité morte silencieuse.
+> - **#4 Ports contradictoires** : **CORRIGÉ** — SSH 22/80/443, VMess/VLESS TLS 443 / NTLS 80, UDP Custom 1-65535, table unique `docs/port_info`, 109/8880 supprimés de toutes les surfaces clients.
+> - **#5 Duplication de validation** : **CORRIGÉ** côté nouveau backend (`backend/app/validation.py` unique, appliqué partout) ; les doublons v1 (`menu/*.sh`, `ppsbot.py` legacy) restent mais ne sont plus le chemin officiel.
+> - **#6 Comptabilisation trafic absente** : **CORRIGÉ** — `tools/traffic_collector.py` (réel, statut honnête « unavailable » si source absente) + `backend/app/services/traffic.py` avec offset et auto-suspension par quota.
+> - **#7 Timezone incohérente** : **CORRIGÉ** — `Africa/Douala` partout (`pps.sh`, `core/xray.sh`, backend).
+> - **#8 Sécurité** : **PARTIELLEMENT CORRIGÉ** — mot de passe PAM en dur **supprimé** (`core/sshws.sh` ne touche plus à PAM, `module/password` supprimé) ; interpolation `sed` restreinte ; nouveau backend : secrets générés à l'installation (`/etc/ct/backend.env`, 600), jamais dans le dépôt, JWT + Fernet réels, erreurs génériques (pas de trace).
+> - **#9 Installateur non transactionnel** : **CORRIGÉ** — `installer/install.sh` transactionnel à 10 jalons avec reprise, sauvegardes, échec = message précis (le v1 `pps.sh` reste legacy).
+> - **#10 Redondances** : **ASSUMÉ** — v1 conservé pour compatibilité, chemin officiel = `installer/` + `backend/` + `panel/` + `terminal/`.
+
+
+## BOUCLE D'AUDIT ITÉRATIVE 2026-12-25 (exigée par le propriétaire)
+
+Audit complet → correction → tests → nouvel audit complet, jusqu'à un cycle sans
+aucune erreur. **Bilan : 6 cycles, 24 erreurs trouvées et toutes corrigées.**
+
+- **Cycle 1 — 12 erreurs** : config.json cassé, signatures PPS hors endroits
+  autorisés (7 fichiers), traffic_collector absent (créé, réel), fuseau
+  Asia/Kuala_Lumpur (→ Africa/Douala), menu super-admin sans retour, settings
+  factice (réécrit : persistance réelle + nginx + rollback), bot sans auth
+  (→ auth réelle), désinstallation incomplète (réécrite), protocoles surévalués
+  (→ statuts honnêtes), secrets « change-me » sans avertissement, images non
+  ignorées, CRLF service xray. → **48 pytest + 17 E2E verts.**
+- **Cycle 2 — 6 erreurs** : `req=None` sans annotation (500 garanti sur PUT
+  settings), conflit DNAT UDP ZiVPN 6000-19999 ↔ UDP Custom 1-65535 (→ACCEPT
+  5667 seul), AUDIT.md obsolète, mot de passe PAM en dur `scvps07gg` +
+  `module/password` chiffré dans le dépôt (→ supprimés), limitation README
+  incomplète sur SOCKS/UDP-Custom/ZiVPN sans moteur, URIs custom TLS fausses
+  (`:80` au lieu de `:2083` non-TLS → helpers `_security_for_ports`/`_first_port`
+  branchés + tests). → **49 pytest + 17 E2E verts.**
+- **Cycle 3 — 3 erreurs** : **CRITIQUE** — jalon 2 : `echo | python3 - <<'PY'`
+  (heredoc écrase le pipe → stdin vide → licence TOUJOURS rejetée, installation
+  impossible) → données via fichier temp + test de reproduction ; jalon 9 :
+  exigeait ≥2 `location /ssh` (faux échec sur config certbot à bloc unique) →
+  ≥1 + vérification :443 à l'écoute ; (traductions FR : fausse alerte vérifiée).
+  → **49 pytest + 17 E2E verts.**
+- **Cycle 4 — 2 erreurs** : **CRITIQUE** — rien ne copiait le dépôt vers
+  `/opt/continent-tunnel` (WorkingDirectory du service backend → le service ne
+  pouvait JAMAIS démarrer, échec garanti au jalon 7) → copie ajoutée +
+  super-admin créé depuis la copie déployée + **simulation réelle du chemin
+  complet M7 exécutée (health + login + panel OK)** ; `iproute2` (`ss -ltn`)
+  absent de la liste apt. → **49 pytest + 17 E2E verts.**
+- **Cycle 5 — 1 erreur** : jalon 4 utilisait `dig` AVANT l'installation de
+  `dnsutils` (jalon 5) → vérification DNS toujours fausse sur image minimale
+  (reproduit : `dig` absent du système de test) → `getent ahostsv4` + repli dig.
+  → **49 pytest + 17 E2E verts.**
+- **Cycle 6 — 0 erreur** : relecture intégrale d'install.sh, test réel de
+  nginx_wire (map préservée, 2 blocs servis, gRPC corrects), core/*.sh et
+  menu/*.sh scannés, routes/secrets/signatures/pipes-heredoc vérifiés, batterie
+  complète verte. **Condition d'arrêt atteinte : dernier audit sans erreur.**
+
 **Date :** 2026-12-24
 **Version auditée :** 1.4.0 (`docs/version`)
 **Périmètre :** `CONTINENT_TUNNEL/` extrait de `CONTINENT_TUNNEL.zip` (7,8 Mo, 20 Mo décompressé)

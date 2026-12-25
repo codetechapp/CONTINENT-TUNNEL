@@ -29,7 +29,7 @@ if not config: exit(1)
 
 bot         = telebot.TeleBot(config.get('bot_token'))
 SUPER_ADMIN = int(config.get('super_admin'))
-BRAND       = config.get('brand', '🜲 PPS')
+BRAND       = config.get('brand', 'CONTINENT TUNNEL')
 
 # ══════════════════════════════════════════
 #  VALIDATION
@@ -421,7 +421,7 @@ def set_brand_callback(call):
         f"Marque actuelle : <b>{BRAND}</b>\n\n"
         f"📌 <b>Utilisez la commande :</b>\n"
         f"<code>/setbrand VOTRE_NOM</code>\n\n"
-        f"👉 Exemple : <code>/setbrand 🜲 PPS_TECH </code>\n\n"
+        f"👉 Exemple : <code>/setbrand CONTINENT TUNNEL </code>\n\n"
         f"✅ Le nouveau nom remplacera <b>{BRAND}</b> partout dans le bot.",
         parse_mode="HTML"
     )
@@ -1208,7 +1208,6 @@ def _slowdns_get_days(message, user, password, creator_id):
             f"🔌 Port DNS: <code>53</code>\n"
             f"🔥 PUB Key:\n<code>{slowdns_pub}</code>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"✅ Développé par 🜲 PPS TECH.✅\n"
             f" ━━━━━━━━━━━━━━━━━━━━━━━━"
         )
     bot.send_message(message.chat.id, res, parse_mode="HTML", reply_markup=main_menu_keyboard(creator_id))
@@ -1410,7 +1409,6 @@ def _udpfast_get_days(message, user, password, creator_id):
             f"🔌 Port UDP: <code>1-65535</code>\n"
             f"🚀 Config: <code>{ip}:1-65535@{user}:{password}</code>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"✅ Développé par 🜲 PPS TECH.✅\n"
             f" ━━━━━━━━━━━━━━━━━━━━━━━━"
         )
     bot.send_message(message.chat.id, res, parse_mode="HTML", reply_markup=main_menu_keyboard(creator_id))

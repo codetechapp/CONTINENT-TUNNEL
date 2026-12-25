@@ -2,7 +2,7 @@ import json
 import os
 
 CONFIG_FILE = "/etc/pps_bot/config.json"
-BRAND = "🜲 PPS"
+BRAND = "CONTINENT TUNNEL"
 
 def get_config():
     if not os.path.exists(CONFIG_FILE):

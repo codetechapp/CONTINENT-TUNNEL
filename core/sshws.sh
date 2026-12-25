@@ -20,12 +20,11 @@ source /etc/os-release
 ver=$VERSION_ID
 }
 set_simple_password() {
-if [[ -f "${LOCAL_DIR}/module/password" ]]; then
-openssl aes-256-cbc -d -a -pass pass:scvps07gg -pbkdf2 -in "${LOCAL_DIR}/module/password" > /etc/pam.d/common-password
-chmod 644 /etc/pam.d/common-password
-else
-echo "[WARN] module/password absent du package local, mot de passe PAM non modifié."
-fi
+# REMOVED (security): this used to overwrite /etc/pam.d/common-password with a
+# file decrypted using a passphrase hardcoded in this repository. Secrets never
+# live in the repo, and weakening the system password policy is not required
+# for the documented SSH flow (sshd PasswordAuthentication drop-in is enough).
+echo "[INFO] PAM password policy left untouched (no hardcoded secrets)."
 }
 setup_rc_local() {
 cat > /etc/systemd/system/rc-local.service <<-END

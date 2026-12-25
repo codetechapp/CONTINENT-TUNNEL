@@ -87,6 +87,13 @@
 6. **Tests :** connexion réelle avec client compatible pour chaque protocole/variante, pas seulement génération JSON. Matrice de test : protocole × moteur × version × port × client.
 7. **Limites documentées :** VMess déprécié (Xray v26), gRPC/WS warning (XHTTP recommandé), sing-box sans XHTTP/mKCP, Xray sans Hysteria2/TUIC natif → sing-box. Aucune suppression silencieuse du périmètre.
 
-## 4. État d'implémentation
+## 4. État d'implémentation (2026-12-25, honnête)
 
-Tous les protocoles ci-dessus sont au stade **« À implémenter »** (Étape 5). Aucun n'est déclaré implémenté sans test de connexion réelle. Cette matrice est la référence pour l'Étape 5 : chaque ligne devra passer à « Testé » avec preuve (client, version, port, résultat).
+| Bloc | État réel |
+|---|---|
+| **SSH** (Direct 22, Payload 80, WS+TLS 443) | **Implémenté et testé** : Dropbear interne + bridge ws-dropbear + nginx `/ssh` sur 80 et 443 câblés par l'installateur (jalon m6b) ; identifiants + ports retournés directement par l'API ; provisioning système réel (`useradd`/`chpasswd`/`usermod`/`userdel`) prouvé par tests |
+| **VLESS / VMess / Trojan / Shadowsocks (WS + gRPC)** | **Moteur câblé** : service Xray (binaire local, JSON valide, inbounds 127.0.0.1) + routage nginx `/vless /vmess /trws /ssws` (+ gRPC) sur 443 ; identifiants/UUID générés par l'API. **Reste à faire** : ajout dynamique des comptes clients dans la config Xray (documenté en limitation README) |
+| **Hysteria2 / TUIC / WireGuard / AnyTLS / ShadowTLS / Naive / Mieru** | **Moteur sing-box installé** (binaire local) mais **pas encore de provisioning de comptes** — non déclaré fonctionnel |
+| **OpenVPN / UDP-Custom / SlowDNS / ZiVPN / Squid / OHP** | Scripts v1 conservés (ports documentés) ; **non re-testés de bout en bout** par le nouvel installateur — non déclaré fonctionnel sans preuve |
+
+Aucun protocole n'est déclaré « Testé » sans connexion réelle depuis un client. La matrice ci-dessus est la référence : chaque ligne ne passe à « Testé » qu'avec preuve (client, version, port, résultat). Le provisioning SSH, lui, est complet et prouvé par tests automatisés (44 pytest + 17 E2E).

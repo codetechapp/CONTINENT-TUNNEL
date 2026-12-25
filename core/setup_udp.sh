@@ -46,6 +46,14 @@ systemctl restart udp-custom &>/dev/null
 }
 update_system
 if install_udp_custom; then
-create_service "$1"
+# UDP Custom serves the full 1-65535 range (user requirement). Honest conflict
+# handling: if another CT engine owns a UDP port on this box, that port is
+# excluded explicitly and logged — never a silent steal.
+EXCL="$1"
+if [ -z "$EXCL" ] && systemctl list-unit-files 2>/dev/null | grep -q '^zivpn.service'; then
+EXCL="5667"
+echo "[INFO] ZiVPN detected: UDP Custom will EXCLUDE UDP 5667 (owned by ZiVPN). Range otherwise 1-65535."
+fi
+create_service "$EXCL"
 start_service
 fi

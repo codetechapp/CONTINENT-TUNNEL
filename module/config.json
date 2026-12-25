@@ -48,7 +48,6 @@
         "clients": [
           {
             "id": "22f5a909-37d9-4174-aa54-1e503ad7e523"
-#vless
           }
         ]
       },
@@ -68,7 +67,6 @@
         "clients": [
           {
             "id": "22f5a909-37d9-4174-aa54-1e503ad7e523"
-#vless
           }
         ]
       },
@@ -88,7 +86,6 @@
           {
             "id": "22f5a909-37d9-4174-aa54-1e503ad7e523",
             "alterId": 0
-#vmess
           }
         ]
       },
@@ -108,7 +105,6 @@
           {
             "id": "22f5a909-37d9-4174-aa54-1e503ad7e523",
             "alterId": 0
-#vmess
           }
         ]
       },
@@ -128,7 +124,6 @@
         "clients": [
           {
             "password": "22f5a909-37d9-4174-aa54-1e503ad7e523"
-#trojanws
           }
         ],
         "udp": true
@@ -149,7 +144,6 @@
           {
             "method": "aes-128-gcm",
             "password": "22f5a909-37d9-4174-aa54-1e503ad7e523"
- #ssws
           }
         ],
         "network": "tcp,udp"
@@ -170,7 +164,6 @@
         "clients": [
           {
             "id": "22f5a909-37d9-4174-aa54-1e503ad7e523"
-#vlessgrpc
           }
         ]
       },
@@ -190,7 +183,6 @@
           {
             "id": "22f5a909-37d9-4174-aa54-1e503ad7e523",
             "alterId": 0
-#vmessgrpc
           }
         ]
       },
@@ -210,7 +202,6 @@
         "clients": [
           {
             "password": "22f5a909-37d9-4174-aa54-1e503ad7e523"
-#trojangrpc
           }
         ]
       },
@@ -230,7 +221,6 @@
           {
             "method": "aes-128-gcm",
             "password": "22f5a909-37d9-4174-aa54-1e503ad7e523"
-#ssgrpc
           }
         ],
         "network": "tcp,udp"
