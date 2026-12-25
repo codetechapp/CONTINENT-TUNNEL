@@ -78,6 +78,36 @@ Leçon systémique appliquée : toute commande critique de l'installateur a dés
 d'installation. **5 tests de régression permanents ajoutés** (`backend/tests/test_installer_regressions.py`)
 qui exécutent les vraies fonctions de `preflight.sh`. Batterie : **54 pytest + 17 E2E verts**.
 
+## CYCLE 8 — RÉINSTALLATION DE ZÉRO BLINDÉE (2026-12-25)
+
+Le propriétaire réinstalle de zéro sur le VPS réel (Ubuntu 22.04 + Docker + **ufw**).
+Relecture ciblée de TOUT ce qui peut casser dans ce scénario — **4 erreurs de plus
+trouvées et corrigées avant qu'elles ne se produisent** :
+
+1. **Pare-feu jamais ouvert** : le VPS a ufw (visible dans le log apt) ; l'installateur
+   n'ouvrait jamais 80/443 → le défi HTTP-01 de Let's Encrypt aurait échoué MÊME avec le
+   port 80 libre et nginx démarré → « erreur fatale » suivante garantie. Corrigé :
+   `ct_open_firewall_for_panel` (22 d'abord — jamais de lockout — puis 80/443) appelé
+   avant certbot ; inactif si ufw absent/inactif. Testé avec un stub ufw (actif → règles
+   posées ; inactif → rien touché).
+2. **Rate-limit Let's Encrypt non diagnostiqué** : après les échecs du propriétaire, LE
+   peut répondre « too many failed attempts » (5 échecs/h/domaine) → l'ancien diagnostic
+   aurait encore accusé DNS/firewall. Corrigé : branche dédiée, message « attends 1 h,
+   relance, ne boucle pas ».
+3. **Mot de passe PostgreSQL orphelin** : après une tentative partielle, le rôle
+   `continent` existe avec un ancien mot de passe aléatoire ; le fichier étant effacé,
+   un nouveau mot de passe était généré sans jamais être appliqué au rôle → échec garanti
+   du login backend au jalon 7. Corrigé : M7 fait désormais `ALTER ROLE ... PASSWORD`
+   si le rôle existe (auto-réparation), et `--reset` supprime base+rôle pour un vrai zéro.
+4. **Aucune procédure « from zero »** : supprimer le dossier ne suffisait pas (état
+   `/etc/ct` persistant → jalons sautés). Ajouté : `./installer/install.sh --reset`
+   (confirmation RESET exigée) qui purge état, services, site nginx, /opt, base, puis
+   réinstalle M1→M9 complet — paquets apt et services étrangers jamais touchés.
+
+3 tests de régression ajoutés (stub ufw actif/inactif, gardes structurelles reset/ALTER
+ROLE/rate-limit) — **8 tests installer au total**. Batterie complète : **57 pytest +
+17 E2E verts**.
+
 **Date :** 2026-12-24
 **Version auditée :** 1.4.0 (`docs/version`)
 **Périmètre :** `CONTINENT_TUNNEL/` extrait de `CONTINENT_TUNNEL.zip` (7,8 Mo, 20 Mo décompressé)
