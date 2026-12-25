@@ -13,7 +13,7 @@ echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━
 echo -e "${LN}┃${NC} ${RD}⚠️  WARNING: This will remove ALL components!${NC}"
 echo -e "${LN}┃${NC} ${RD}   Are you sure you want to continue? (yes/y)${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━ 🜲 PPS_TECH ━━━━━━━━━━━━━━━━━━━●${NC}"
+echo -e "${LN}●━━━━━━━━━━━━━━━━━━━ 🜲  ━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -p "  Your choice: " confirm
 confirm=$(echo "$confirm" | tr '[:upper:]' '[:lower:]')
@@ -128,7 +128,6 @@ rm -f /usr/bin/badvpn-udpgw
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${BG}            🜲 UNINSTALL COMPLETE ✅ 🜲            ${NC} ${LN}┃${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 echo -e "${GR}System will reboot in 5 seconds.${NC}"
 sleep 5

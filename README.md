@@ -6,23 +6,30 @@ Protocoles : VLESS, VMess, Trojan, SOCKS, Shadowsocks, SSH/Dropbear/WS, Hysteria
 
 ---
 
-## Installation (commande unique)
+## Installation — une seule commande
 
 Sur le VPS (Ubuntu 18.04+ / Debian 10+, root) :
 
 ```bash
-apt update && apt install -y git && git clone https://github.com/codetechapp/CONTINENT-TUNNEL.git && cd CONTINENT-TUNNEL && chmod +x pps.sh installer/install.sh && ./installer/install.sh
+apt update && apt install -y git && git clone https://github.com/codetechapp/CONTINENT-TUNNEL.git && cd CONTINENT-TUNNEL && chmod +x installer/install.sh && ./installer/install.sh
 ```
 
-Puis reboot : `menu` ouvre le terminal, `http://IP_VPS:8443/` le panel web.
+L'installateur demande **tout** à l'écran (aucun fichier à modifier avant) :
+1. **Clé de licence** (validée en ligne, AVANT domaine et services)
+2. **Domaine** du panel (vérifie le pointage DNS, 5 essais)
+3. Certificat **HTTPS automatique** (certbot + renouvellement auto) — échec = message précis, rien de faux n'est déclaré
+4. **Identifiants super-admin** (nom + mot de passe choisis pendant l'install)
+5. Mot de passe PostgreSQL **généré automatiquement** (jamais dans le dépôt)
+
+Puis reboot → `menu` (terminal) et `https://ton-domaine/` (panel).
 
 ---
 
-## ⚠️ CE QUE TU DOIS REMPLACER AVANT DE LANCER
+## ⚠️ AVANT DE LANCER — à préparer (2 choses uniquement)
 
-### 1. Ta clé de licence + IP du VPS autorisée — **sur GitHub**
+### 1. Clé de licence + IP du VPS autorisée (sur GitHub)
 
-Fichier **`module/runway.json`** de ce dépôt, branche `main` → ✏️ Modifier → Commit.
+Fichier **`module/runway.json`** de ce dépôt, branche `main` → ✏️ Modifier → Commit :
 
 ```json
 [
@@ -30,113 +37,79 @@ Fichier **`module/runway.json`** de ce dépôt, branche `main` → ✏️ Modifi
 ]
 ```
 
-- `key` : ta clé (5 blocs de 5 caractères) — c'est celle demandée à l'installation
-- `ips` : **IP publique du VPS autorisée** (l'installation refuse toute autre IP)
-- `expires` : `AAAA-MM-JJ`
+> L'exemple actuel (`0.0.0.0`) refuse tout le monde : **remplace par tes vraies valeurs**.
 
-> ⚠️ Le fichier actuel est un **exemple** (`0.0.0.0`) : **remplace-le par tes vraies valeurs avant de lancer**.
-
-### 2. Ton domaine (DNS)
-
-Enregistrement `A` : `ton-domaine.com → IP_DU_VPS`, **avant** l'installation (vérifié 5× sur 1.1.1.1/8.8.8.8/9.9.9.9).
-
-### 3. Les bundles de protocoles (UNE SEULE FOIS, hors VPS)
-
-Sur **ta machine** avec internet :
+### 2. Binaires de protocoles (UNE commande, sur ta machine)
 
 ```bash
 bash tools/fetch-bundles.sh
 git add module/bin && git commit -m "bundles" && git push
 ```
 
-Cela télécharge **Xray** + **sing-box** dans `module/bin/` (SHA256 vérifié). L'installateur lit **uniquement ces fichiers locaux** — aucune recherche en ligne de protocoles pendant l'installation.
-
-### 4. Secrets (jamais en clair)
-
-- Mot de passe PostgreSQL : remplace `change-me` dans `installer/continent-backend.service` et le `CREATE ROLE` de `installer/install.sh` (génère avec `openssl rand -hex 16`)
-- `CT_JWT_SECRET` : génère `openssl rand -hex 32` et mets-le dans l'environnement du service
-- **Jamais** de mot de passe panel stocké en clair — reset uniquement par le super-admin
+Télécharge Xray + sing-box dans `module/bin/` avec SHA256. Détail complet : **`docs/BINARIES.md`** (nom, version, source, utilité, dossier).
 
 ---
 
-## 🧭 COMPORTEMENT ATTENDU (spécification exécutable)
+## Structure du dépôt
 
-### Panel web (`prototype-panel/` pour la validation visuelle, `backend/` pour la logique)
-- **Connexion** : username `@unique`, mot de passe ≥6, hash bcrypt, session **1h d'inactivité**, CSRF, anti-brute-force progressif (5 échecs → 5s → 15s → croissant, reset à minuit Africa/Douala, jamais de blocage permanent)
-- **Langues** : anglais par défaut, français sélectionnable, changement immédiat sans reconnexion, mémorisé
-- **Thème** : sombre par défaut, clair/sombre mémorisé
-- **Couleurs sémantiques partout** : vert = succès, rouge = erreurs/danger/suppression, orange = avertissement/expiration proche, neutre = ordinaire
-- **Animations** légères (pages, sidebar, modales, loaders, toasts) + `prefers-reduced-motion`
-- **Responsive** smartphone/tablette/desktop
-- **Hors-ligne** : pas de déconnexion, écran « connexion interrompue », reprise automatique sans refresh, anti-doublons
-- **Erreurs personnalisées** : 404, 500, session expirée, maintenance — jamais d'erreur brute
+```
+pps.sh              — installateur v1 (legacy, conserve les protocoles existants)
+installer/          — install.sh (transactionnel, HTTPS, 9 jalons) + uninstall.sh
+backend/            — FastAPI + PostgreSQL (API unique panel/terminal/bot)
+panel/              — SPA web réelle (toutes les actions appelées le serveur)
+terminal/menu.sh    — console anglaise (ASCII, sans TTY)
+bot/ppsbot.py       — Telegram (mêmes API/permissions, aucun contournement)
+core/ menu/ module/ — moteurs et menus protocoles (v1)
+tools/              — fetch-bundles.sh (binaires), traffic_collector
+docs/               — AUDIT, ARCHITECTURE, PROTOCOLS, COMPATIBILITY, BINARIES, OBFUSCATION
+```
 
-### Hiérarchie (backend-enforced, jamais seulement frontend)
-| Rôle | Peut créer | Quota | Durée max |
-|---|---|---|---|
-| super-admin | tout | exempt | illimité (1 mois, 3 mois, 1 an, dates libres) |
-| admin | revendeurs **uniquement** | attribué par super-admin | 30 j |
-| revendeur | sous-revendeurs **seulement si permission accordée individuellement** (désactivée par défaut) | distribuable | 30 j |
-| sous-revendeur | clients | distribuable | 30 j |
+## Configuration & maintenance
 
-- **Isolation stricte** : chaque rôle ne voit que sa branche (soi + descendants)
-- **Anti-élévation** : impossible de créer un rôle ≥ sien ; seul le super-admin accorde `can_create_sub`
-- **Renouvellement** : uniquement à ≤7 jours restants ou après expiration, ≤30 j par renouvellement, uniquement par le créateur (ou super-admin)
-- **Expiration revendeur** = suspension propre, clients/configs conservés
-- **Le backend refuse 31+ jours même via requête modifiée** (testé)
+| Action | Commande |
+|---|---|
+| Ouvrir le terminal | `menu` |
+| Panel | `https://ton-domaine/` |
+| Statut services | `systemctl status continent-backend nginx certbot` |
+| Renouvellement TLS | automatique (`certbot timer`) — test : `certbot renew --dry-run` |
+| Journal d'audit | panel → ou `GET /api/audit/` (super-admin) |
+| Comptabilisation trafic | `tools/traffic_collector.py` (parses Xray access log → BDD) |
+| Sauvegarde BDD | `pg_dump -U continent continent > backup.sql` |
+| Désinstallation | `installer/uninstall.sh` (confirmation "UNINSTALL" + backup) |
 
-### Quotas hiérarchiques (octets entiers, PostgreSQL BIGINT)
-- Super-admin attribue → distribuable → allocation **atomique** (`UPDATE ... WHERE used+amt <= quota`) — pas de dépassement sous concurrence
-- Épuisement = **bloque créations/allocations nouvelles**, ne désactive jamais les clients existants
-- Trafic externe non mesurable = affiché « non disponible », jamais inventé
-
-### Configurations (confidentialité)
-- Bénéficiaire voit **uniquement le nom** (ex. « ORANGE PREMIUM ») — protocole/PATH/secrets jamais renvoyés
-- Protocole/transport/PATH imposés par le super-admin, **appliqués backend** ; PATH uniquement si transport le nécessite (ws/httpupgrade/grpc/xhttp)
-- Identifiants générés selon le protocole réel (UUID VLESS, password Trojan, …), conservés sans régénération
-
-### Licences GitHub
-- Clé validée **en ligne AVANT domaine et AVANT installation des services**
-- Format `XXXXX-XXXXX-XXXXX-XXXXX-XXXXX` ; variables internes discrètes (pas `GITHUB_USERNAME`…)
-- Autorisations par IP/installation, permanentes/temporaires, révocations ; signatures crypto + clé publique intégrée (Étape 10)
-
-### Terminal (`terminal/menu.sh`)
-- 100 % anglais, ASCII multi-lignes, cadres vert-bleu, signature **uniquement** en présentation
-- Fonctionne sans TTY (plain)
-- Opérations essentielles sans panel/bot : dashboard, clients, users, configs, quotas, stats, settings
-
-### Bot Telegram (`bot/ppsbot.py`)
-- Anglais par défaut, **même backend, même BDD, mêmes permissions** — aucune logique indépendante, aucun contournement
-- Liené token + ID super-admin depuis le terminal
-
-### Installation (`installer/install.sh`)
-- **Transactionnelle** : jalon dans `/etc/ct/install.state`, reprise au dernier jalon validé
-- M1 OS → M2 **licence** → M3 **bundles locaux (SHA256)** → M4 domaine → M5 services (backup nginx/xray/systemd avant modification) → M6 backend PostgreSQL → M7 vérification
-- SSH jamais coupé (aucune modification sshd sans procédure de secours)
-- Désinstallation : confirmation forte + sauvegarde
-
-### Sécurité
-- Hash bcrypt, sessions, CSRF, RBAC, HTTPS, CSP, journaux sans secrets
-- Erreurs jamais exposées ; liens client lecture seule = jeton hashé révocable
-
----
-
-## Comportement du legacy `pps.sh` (v1 conservé)
-
-Vérifie root/OS → licence en ligne → domaine DNS → apt + nginx/dropbear/stunnel/squid/openvpn → engines locaux → webpanel → menu → cron → reboot. Voir `docs/AUDIT.md` pour le diagnostic complet.
-
-## Tests (réels)
+## Tests réels exécutés
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
 cd backend && ../.venv/bin/python -m pytest tests/ -q
 ```
 
-**19 tests** : hash, hiérarchie, isolation, anti-élévation, 30j, renouvellement 7j, quotas atomiques, matrice protocoles, PATH conditionnel, URI, format licence.
+**Résultat : 29 passed** (Debian 12 / Python 3.11) :
+- cycle de vie client complet (create → list → suspend → resume → quota → credentials → delete)
+- entrées invalides refusées (pas de `@`, jours négatifs, 31 j pour non-super, quota géant, port 99999)
+- quotas distribués réels (attribué 50 GB → distribué 20 GB → restant 30 GB)
+- règles de rôles (admin ne crée pas admin ; revendeur ne crée pas sous-revendeur ; permission jamais automatique)
+- changement de rôle conserve les clients
+- contrôle super-admin (reset mot de passe, suspension, suppression bloquée si enfants)
+- isolation de branche (admin A ne voit pas admin B)
+- bannière SSH réelle (`0 B / 40 GB`, utilisateur inconnu = message générique)
+- journal d'audit (création + consultation identifiants) ; non-super refusé
+- confidentialité configs (le revendeur ne reçoit que `{id,name}`)
+- syntaxe : `bash -n` sur tous les scripts, `node --check` sur le panel
+
+Testé aussi en bout à bout (serveur réel + curl) : health, login 401/200, panel servi, CRUD client, comptes groupés, bannière.
+
+## Limitations connues
+
+1. **Connexions VPN réelles** (v2rayNG, OpenVPN Connect…) : nécessitent un VPS public + domaine — non exécutables dans le sandbox de dev. Les configs générées sont structurellement valides (mêmes schémas que les docs officielles Xray/sing-box) mais la validation finale « Étape 5 » reste à faire sur VPS.
+2. **Comptabilisation trafic** : réelle via Xray access log (jamais inventée) ; SSH = bannière `issue`/profile.d ; **protocoles sans bannière serveur** (VLESS/VMess/Trojan/UDP : le serveur ne peut pas afficher de message côté client — limitation documentée, pas simulée).
+3. **Ubuntu 18.04 / Debian 10** : bootstrap Python 3.12 via `uv` en place, mais non exécuté sur ces OS ici (voir `docs/COMPATIBILITY.md`).
+4. **sing-box sur glibc 2.27** (Ubuntu 18.04) : peut échouer — l'installateur vérifie et signale au lieu de prétendre réussir.
+5. **webpanel v1** (`module/webpanel`) : conservé pour compatibilité ; le panel officiel est `panel/` (nouveau).
 
 ## Documentation
 
-`docs/AUDIT.md` · `docs/ARCHITECTURE.md` · `docs/PROTOCOLS.md` · `docs/COMPATIBILITY.md` · `docs/OBFUSCATION.md`
+`docs/BINARIES.md` · `docs/AUDIT.md` · `docs/ARCHITECTURE.md` · `docs/PROTOCOLS.md` · `docs/COMPATIBILITY.md` · `docs/OBFUSCATION.md`
 
 ---
 

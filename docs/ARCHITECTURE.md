@@ -96,7 +96,7 @@ Inspiration fonctionnelle (organisation, ergonomie, stats) de **X-UI** et **X-NE
 
 ## 12. Prochaines étapes
 
-1. **Validation des prototypes** (`prototype-panel/`) — design, i18n, thèmes, règles de renouvellement/confidentialité.
+1. **Panel** (`panel/`) — SPA réelle connectée à l'API : design, i18n, thèmes, règles de renouvellement/confidentialité, actions serveur.
 2. Backend PostgreSQL + RBAC + durées + licences.
 3. Protocoles + trafic réel + quotas.
 4. Panel/terminal/bot intégrés au backend.

@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-#   PPS_TECH VPN — Menu Shadowsocks (WS + gRPC via Xray)
+#   CONTINENT TUNNEL — Menu Shadowsocks (WS + gRPC via Xray)
 # ============================================================
 RED='\033[0;31m'; BLUE='\033[0;34m'; GREEN='\033[0;32m'
 WHITE='\033[0;37m'; BG_BLUE='\033[44m'; CYAN='\033[0;36m'; NC='\033[0m'
@@ -14,7 +14,7 @@ function add_ss() {
   clear
   while true; do
     echo -e "${BLUE}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-    echo -e "${BLUE}┃${NC} ${BG_BLUE}    CRÉER UN COMPTE SHADOWSOCKS — PPS_TECH       ${NC} ${BLUE}┃${NC}"
+    echo -e "${BLUE}┃${NC} ${BG_BLUE}    CRÉER UN COMPTE SHADOWSOCKS —        ${NC} ${BLUE}┃${NC}"
     echo -e "${BLUE}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
     echo ""
     read -rp "  Nom d'utilisateur : " user
@@ -97,7 +97,7 @@ function list_ss() {
 function ss_menu() {
   clear
   echo -e "${BLUE}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-  echo -e "${BLUE}┃${NC} ${BG_BLUE}       MENU SHADOWSOCKS — PPS_TECH VPN           ${NC} ${BLUE}┃${NC}"
+  echo -e "${BLUE}┃${NC} ${BG_BLUE}       MENU SHADOWSOCKS —  VPN           ${NC} ${BLUE}┃${NC}"
   echo -e "${BLUE}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
   echo -e "${BLUE}┃${NC} ${GREEN}[01]${NC} • Create account    ${GREEN}[04]${NC} • Active users"
   echo -e "${BLUE}┃${NC} ${GREEN}[02]${NC} • Renouveler"

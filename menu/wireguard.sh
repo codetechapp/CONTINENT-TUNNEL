@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-#   PPS_TECH VPN — Menu WireGuard
+#   CONTINENT TUNNEL — Menu WireGuard
 #   Délègue la gestion des clients au script communautaire
 #   angristan/wireguard-install (installé par core/wireguard.sh),
 #   dont le menu interactif gère déjà add/list/revoke proprement.
@@ -18,6 +18,6 @@ echo -e "${GREEN}Ouverture du gestionnaire WireGuard (ajouter/lister/révoquer u
 sleep 1
 bash "$TOOL"
 echo ""
-read -n 1 -s -r -p " Press any key to return to the PPS_TECH menu..."
+read -n 1 -s -r -p " Press any key to return to the  menu..."
 clear
 menu

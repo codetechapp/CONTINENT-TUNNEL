@@ -85,7 +85,6 @@ echo -e "${LN}┃${NC}"
 echo -e "${LN}┃${NC} GRPC : "
 echo -e "${LN}┃${NC} ${vlesslink3}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -n 1 -s -r -p " Press any key to return to the menu..."
 vless_menu
@@ -101,7 +100,6 @@ echo -e "${LN}┃${NC} ${BG}              RENEW VLESS ACCOUNT               ${NC
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
 echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo -e "${LN}┃${NC} ${RD}You have no existing clients!${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -n 1 -s -r -p " Press any key to return to the menu..."
 vless
@@ -362,7 +360,6 @@ echo -e "${LN}┃${NC} [03] • Delete Account"
 echo -e "${LN}┃${NC} "
 echo -e "${LN}┃${NC} [00] • Back to Main Menu"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -p "  Select menu : " opt
 echo ""

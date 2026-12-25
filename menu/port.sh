@@ -35,7 +35,6 @@ echo -e "${LN}┃${NC} • VMESS HTTP                  : $(grep -w "VMESS CUSTOM
 echo -e "${LN}┃${NC} • VLSSS HTTPS                 : $(grep -w "VLESS CUSTOM TLS" /etc/xray/port_info | cut -d: -f2 | tr -d ' ')"
 echo -e "${LN}┃${NC} • VLESS HTTP                  : $(grep -w "VLESS CUSTOM NTLS" /etc/xray/port_info | cut -d: -f2 | tr -d ' ')"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -n 1 -s -r -p " Press any key to return..."
 menu

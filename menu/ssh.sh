@@ -90,7 +90,6 @@ echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━━
 echo -e "${LN}┃${NC} Payload"
 echo -e "${LN}┃${NC} GET / HTTP/1.1[crlf]Host: $DOMAIN[crlf]Upgrade: websocket[crlf][crlf]"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -n 1 -s -r -p "  Press any key to return to the menu..."
 ssh
@@ -326,7 +325,6 @@ echo -e "${LN}┃${NC} [03] • Delete Account"
 echo -e "${LN}┃${NC}"
 echo -e "${LN}┃${NC} [00] • Back to Main Menu"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo -e   ""
 read -p " Select an option:  " opt
 echo -e   ""

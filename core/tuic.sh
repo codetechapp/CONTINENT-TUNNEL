@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-#   PPS_TECH VPN — Installateur TUIC v5 (QUIC, anti-censure)
+#   CONTINENT TUNNEL — Installateur TUIC v5 (QUIC, anti-censure)
 # ============================================================
 set -e
 log() { printf "[INFO] %s\n" "$*"; }
@@ -67,7 +67,7 @@ fi
 
 cat > /etc/systemd/system/tuic-server.service << 'EOF'
 [Unit]
-Description=PPS_TECH VPN — TUIC v5 Server
+Description=CONTINENT TUNNEL — TUIC v5 Server
 After=network.target
 
 [Service]

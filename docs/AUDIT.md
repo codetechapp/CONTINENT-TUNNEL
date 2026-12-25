@@ -108,4 +108,4 @@ pps.sh ──► core/*.sh ──► /etc/xray/config.json + nginx.conf + system
 
 Le projet actuel est un **autoscript fonctionnel mais non plateforme** : pas de source de vérité unique, pas de sécurité licence, pas de comptabilisation, pas de hiérarchie stricte. La refonte doit repartir de zéro sur le backend (Python + PostgreSQL) en conservant les moteurs VPN (Xray, SSH, UDP) et l'ergonomie terminal/panel.
 
-→ Voir `docs/ARCHITECTURE.md` pour la cible, puis `prototype-panel/` pour validation visuelle avant backend.
+→ Voir `docs/ARCHITECTURE.md` pour la cible, puis `panel/` pour l'interface réelle.

@@ -392,7 +392,6 @@ echo -e "${LN}┃${NC} [03] • Delete Account"
 echo -e "${LN}┃${NC} "
 echo -e "${LN}┃${NC} [00] • Back to Main Menu"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -p "  Select menu : " opt
 echo ""

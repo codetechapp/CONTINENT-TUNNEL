@@ -1,5 +1,7 @@
 .venv/
 __pycache__/
 *.pyc
-smoke.db
 *.db
+smoke*.db
+e2e.db
+CONTINENT_TUNNEL.zip

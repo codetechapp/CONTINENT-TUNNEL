@@ -86,8 +86,6 @@ enable_and_start_service
 configure_firewall
 touchfile
 cleanup
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo -e "${GREEN}ZIVPN UDP installed successfully☑️!${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 }
 main

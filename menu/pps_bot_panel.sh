@@ -1,5 +1,5 @@
 #!/bin/bash
-# PPS_TECH Telegram Bot Panel - Méthode fiable (systemd)
+#  Telegram Bot Panel - Méthode fiable (systemd)
 
 clear
 LN='\e[34m'
@@ -10,7 +10,7 @@ RD='\e[31m'
 
 pps_bot_panel() {
     echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-    echo -e "${LN}┃${NC} ${BG}        🜲 PPS_TECH TELEGRAM BOT PANEL          ${NC} ${LN}┃${NC}"
+    echo -e "${LN}┃${NC} ${BG}        🜲 TELEGRAM BOT PANEL          ${NC} ${LN}┃${NC}"
     echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
     echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
     echo -e "${LN}┃${NC}"
@@ -19,7 +19,6 @@ pps_bot_panel() {
     echo -e "${LN}┃${NC} [03] • Bot Status"
     echo -e "${LN}┃${NC}"
     echo -e "${LN}┃${NC} [00] • Back to Main Menu"
-    echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━┛${NC}"
     echo ""
     read -p " Select option : " tgopt
     echo ""
@@ -113,9 +112,7 @@ EOF
             ;;
 
         3 | 03)
-            echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━🜲 PPS_TECH.━━━━━━━━━━━━━━━━━━━┓${NC}"
             systemctl status ppsbot.service --no-pager -l
-            echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━🜲 PPS_TECH.━━━━━━━━━━━━━━━━━━━┛${NC}"
             read -p "Press Enter to return... "
             clear
             pps_bot_panel

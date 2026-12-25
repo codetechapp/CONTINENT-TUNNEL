@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-#   PPS_TECH VPN — Menu Hysteria2
+#   CONTINENT TUNNEL — Menu Hysteria2
 # ============================================================
 RED='\033[0;31m'; BLUE='\033[0;34m'; GREEN='\033[0;32m'
 WHITE='\033[0;37m'; BG_BLUE='\033[44m'; CYAN='\033[0;36m'; NC='\033[0m'
@@ -20,7 +20,7 @@ ensure_installed() {
 function add_hy2() {
   clear
   echo -e "${BLUE}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-  echo -e "${BLUE}┃${NC} ${BG_BLUE}      CRÉER UN COMPTE HYSTERIA2 — PPS_TECH       ${NC} ${BLUE}┃${NC}"
+  echo -e "${BLUE}┃${NC} ${BG_BLUE}      CRÉER UN COMPTE HYSTERIA2       ${NC} ${BLUE}┃${NC}"
   echo -e "${BLUE}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
   echo ""
   read -rp "  Nom d'utilisateur : " user
@@ -67,7 +67,7 @@ function hy2_menu() {
   ensure_installed
   clear
   echo -e "${BLUE}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-  echo -e "${BLUE}┃${NC} ${BG_BLUE}        MENU HYSTERIA2 — PPS_TECH VPN            ${NC} ${BLUE}┃${NC}"
+  echo -e "${BLUE}┃${NC} ${BG_BLUE}        MENU HYSTERIA2 — VPN            ${NC} ${BLUE}┃${NC}"
   echo -e "${BLUE}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
   echo -e "${BLUE}┃${NC} ${GREEN}[01]${NC} • Create account    ${GREEN}[03]${NC} • Active users"
   echo -e "${BLUE}┃${NC} ${RED}[02]${NC} • Supprimer"

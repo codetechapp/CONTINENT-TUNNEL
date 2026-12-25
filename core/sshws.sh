@@ -321,7 +321,7 @@ restart_services
 echo ""
 echo "[*] SSH Tunnel Installed Successfully☑️.."
 echo "[*] loading...."
-echo "☑️By 🜲 PPS_TECH"
+echo ""
 sleep 5
 clear
 mainws

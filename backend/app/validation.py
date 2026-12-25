@@ -1,0 +1,85 @@
+"""Server-side validation — no user input may crash the app or corrupt data."""
+import re
+from datetime import datetime, date
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.\-+@]{3,128}$")
+SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9 _.@\-]{1,128}$")
+DOMAIN_RE = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))+$")
+
+class ValidationError(ValueError):
+    pass
+
+def check_username(v: str) -> str:
+    if not v or not USERNAME_RE.match(v):
+        raise ValidationError("Username invalid (3-128 chars: letters, digits, ._-+@)")
+    if "@" not in v:
+        raise ValidationError("Username must contain @")
+    return v
+
+def check_password(v: str) -> str:
+    if not v or len(v) < 6 or len(v) > 256:
+        raise ValidationError("Password must be 6-256 characters")
+    return v
+
+def check_name(v: str, field: str = "name") -> str:
+    if not v or not SAFE_NAME_RE.match(v):
+        raise ValidationError(f"{field} invalid (1-128 chars: letters, digits, spaces, ._-+@)")
+    return v
+
+def check_days(days: int, max_days: int = 3650) -> int:
+    if not isinstance(days, int) or days < 1 or days > max_days:
+        raise ValidationError(f"Duration must be 1-{max_days} days")
+    return days
+
+def check_date(v: str | None) -> date | None:
+    if v in (None, ""):
+        return None
+    try:
+        d = datetime.strptime(str(v)[:10], "%Y-%m-%d").date()
+    except ValueError:
+        raise ValidationError("Date must be YYYY-MM-DD")
+    if d.year < 2000 or d.year > 2100:
+        raise ValidationError("Date out of range")
+    return d
+
+def check_port(p) -> int:
+    try:
+        p = int(p)
+    except (TypeError, ValueError):
+        raise ValidationError("Port must be an integer")
+    if p < 1 or p > 65535:
+        raise ValidationError("Port must be 1-65535")
+    return p
+
+def check_ports(s: str) -> str:
+    if not s:
+        return ""
+    for part in str(s).replace(" ", "").split(","):
+        if part:
+            check_port(part)
+    if len(s) > 256:
+        raise ValidationError("Ports field too long")
+    return s
+
+def check_domain(v: str) -> str:
+    if not v or len(v) > 253 or not DOMAIN_RE.match(v):
+        raise ValidationError("Invalid domain name")
+    return v.lower()
+
+def check_path(v: str | None) -> str | None:
+    if v in (None, ""):
+        return None
+    if len(v) > 255 or not v.startswith("/") or any(c in v for c in " \t\n\"'<>"):
+        raise ValidationError("PATH must start with / and contain no spaces/quotes")
+    return v
+
+def check_gb(v) -> int | None:
+    if v in (None, ""):
+        return None
+    try:
+        g = int(v)
+    except (TypeError, ValueError):
+        raise ValidationError("Quota must be an integer (GB)")
+    if g < 0 or g > 1_000_000:
+        raise ValidationError("Quota must be 0-1000000 GB")
+    return g

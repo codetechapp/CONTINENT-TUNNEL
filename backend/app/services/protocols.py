@@ -57,6 +57,35 @@ def build_client_uri(protocol: str, domain: str, port: int, creds: dict, transpo
         return f"tuic://{creds['uuid']}:{creds['password']}@{domain}:{port}?congestion_control=bbr#CT"
     return f"{protocol.lower()}://{domain}:{port}#CT"
 
+def connection_info(protocol: str, transport: str, path: str | None, creds: dict) -> dict:
+    """Real, protocol-specific connection fields (never the same shape for all)."""
+    info: dict = {"protocol": protocol, "transport": transport}
+    if path and transport in ("ws", "httpupgrade", "grpc", "xhttp"):
+        info["path"] = path
+    if protocol in ("VLESS", "VMess"):
+        info.update({"uuid": creds.get("uuid"), "security": "tls", "port_tls": 443, "port_ntls": 80,
+                     "network": transport,
+                     "xhttp": {"enabled": transport == "xhttp", "mode": "auto"} if transport == "xhttp" else None})
+    elif protocol == "Trojan":
+        info.update({"password": creds.get("password"), "security": "tls", "port": 443})
+    elif protocol == "SSH":
+        info.update({"username": creds.get("username"), "password": creds.get("password"),
+                     "port": 443 if transport == "ws" else 22, "ws_path": path if transport == "ws" else None})
+    elif protocol in ("Hysteria", "Hysteria2", "TUIC"):
+        info.update({"auth": creds.get("password") or creds.get("uuid"), "port": 443, "congestion": "bbr"})
+    elif protocol == "UDP-Custom":
+        info.update({"username": creds.get("username"), "password": creds.get("password"), "port": 65535})
+    elif protocol == "ZiVPN":
+        info.update({"username": creds.get("username"), "password": creds.get("password"), "port": 5667})
+    elif protocol == "Shadowsocks":
+        info.update({"method": creds.get("method"), "password": creds.get("password"), "port": 443})
+    elif protocol == "WireGuard":
+        info.update({"private_key": creds.get("private_key"), "public_key": creds.get("public_key"), "port": 51820})
+    else:
+        info.update({k: v for k, v in creds.items() if v})
+    # Drop None values (e.g. xhttp null)
+    return {k: v for k, v in info.items() if v is not None}
+
 def validate_config(protocol: str, transport: str) -> tuple[bool, str]:
     spec = MATRIX.get(protocol)
     if not spec:

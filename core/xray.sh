@@ -213,9 +213,7 @@ install_ssl
 configure_xray
 configure_nginx
 restart_services
-echo -e "●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●"
 log "XRAY Core Installed Successfully☑️."
-echo -e "●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●"
 sleep 3
 finalize
 }
