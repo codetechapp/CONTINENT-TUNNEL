@@ -232,25 +232,27 @@ def test_config_confidentiality(client):
     for c in lst:
         assert set(c.keys()) <= {"id", "name"}
 
-# ---- SSH credentials: username + password + each variant port returned directly ----
-def test_ssh_credentials_returned_directly(client):
+# ---- SSH (owner-validated logic 2026-12-25): chosen credentials, per-type ports, NO path ----
+def test_ssh_credentials_returned_directly(client, monkeypatch):
+    import app.services.engines as eng
+    monkeypatch.setattr(eng, "provision_ssh_user", lambda u, p, d: (True, f"SSH system user {u} provisioned"))
+    monkeypatch.setattr(eng, "ensure_ssh_accounting", lambda u: (True, "accounting ready"))
     h = login(client)
     r = client.post("/api/configs/", headers=h,
-                    json={"name": "SSH PREMIUM", "protocol": "SSH", "transport": "ws", "path": "/ssh", "ports": "80,443"})
+                    json={"name": "SSH PREMIUM", "protocol": "SSH", "transport": "raw", "ports": "22,80,443"})
     assert r.status_code == 200, r.text
     cfg_id = r.json()["id"]
     r = client.post("/api/clients/", headers=h,
-                    json={"username": "sshc@ct", "config_id": cfg_id, "days": 30, "quota_gb": 10})
+                    json={"username": "sshc1", "config_id": cfg_id, "days": 30, "quota_gb": 10,
+                          "password": "pass1234", "connection_type": "ws-tls"})
     assert r.status_code == 200, r.text
-    assert r.json()["uri"].startswith("ssh://") and ":443#CT" in r.json()["uri"]
+    assert r.json()["uri"].startswith("ssh://sshc1:pass1234@") and ":443#CT" in r.json()["uri"]
     cid = r.json()["id"]
     r = client.get(f"/api/clients/{cid}/credentials", headers=h)
     assert r.status_code == 200
     creds = r.json()["credentials"]
-    # identifiers returned directly (username stored encrypted, decrypted on demand)
-    assert creds["username"] and creds["password"]
-    # ports of each SSH variant returned directly — per spec
+    assert creds["username"] == "sshc1" and creds["password"] == "pass1234"
     assert creds["port_direct"] == 22
     assert creds["port_payload"] == 80
     assert creds["port_ws_tls"] == 443
-    assert creds["ws_path"] == "/ssh"
+    assert "ws_path" not in creds and "path" not in creds  # SSH has NO path — validated logic

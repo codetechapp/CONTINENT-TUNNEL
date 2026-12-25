@@ -8,7 +8,7 @@ MATRIX = {
     "Trojan": {"engine": "xray", "transports": ["raw", "xhttp", "grpc", "ws", "httpupgrade", "mkcp"], "needs_path": True, "cred": "password"},
     "SOCKS": {"engine": "xray", "transports": ["raw"], "needs_path": False, "cred": "userpass"},
     "Shadowsocks": {"engine": "xray/sing-box", "transports": ["raw"], "needs_path": False, "cred": "method+password"},
-    "SSH": {"engine": "ssh", "transports": ["raw", "payload", "ws", "tls"], "needs_path": True, "cred": "userpass"},  # path only if ws/tls
+    "SSH": {"engine": "ssh", "connection_types": ["direct", "payload", "ws-tls", "all"], "needs_path": False, "cred": "chosen-userpass"},
     "Hysteria": {"engine": "sing-box", "transports": ["quic"], "needs_path": False, "cred": "auth"},
     "Hysteria2": {"engine": "sing-box", "transports": ["quic"], "needs_path": False, "cred": "password"},
     "TUIC": {"engine": "sing-box", "transports": ["quic"], "needs_path": False, "cred": "uuid+password"},
@@ -56,8 +56,10 @@ def build_client_uri(protocol: str, domain: str, port: int, creds: dict, transpo
     if protocol == "Trojan":
         return f"trojan://{creds['password']}@{domain}:{port}?type={transport}&security={security}&path={use_path}#CT"
     if protocol == "SSH":
-        # SSH client string: direct 22, payload 80, WS over TLS 443
-        ssh_port = 443 if transport in ("ws", "tls") else (80 if transport == "payload" else 22)
+        # Validated SSH logic: port comes from the CHOSEN connection type —
+        # direct 22, payload 80, ws-tls 443 ('all' → direct 22 for the URI).
+        ctype = creds.get("connection_type") or "all"
+        ssh_port = {"payload": 80, "ws-tls": 443}.get(ctype, 22)
         return f"ssh://{creds.get('username')}:{creds.get('password')}@{domain}:{ssh_port}#CT"
     if protocol == "Hysteria2":
         return f"hysteria2://{creds['password']}@{domain}:{port or 443}?security=tls#CT"
@@ -71,6 +73,17 @@ def build_client_uri(protocol: str, domain: str, port: int, creds: dict, transpo
 
 def connection_info(protocol: str, transport: str, path: str | None, creds: dict) -> dict:
     """Real, protocol-specific connection fields (never the same shape for all)."""
+    if protocol == "SSH":
+        # Validated SSH logic: NO transport, NO path — a clean connection card with
+        # the real ports per connection type and the ready-to-use payload line.
+        ctype = creds.get("connection_type") or "all"
+        info = {"protocol": "SSH", "username": creds.get("username"),
+                "password": creds.get("password"), "connection_type": ctype,
+                "port_direct": 22, "port_payload": 80, "port_ws_tls": 443}
+        if ctype in ("payload", "ws-tls", "all"):
+            dom = creds.get("domain", "HOST")
+            info["payload"] = f"GET / HTTP/1.1[crlf]Host: {dom}[crlf]Upgrade: websocket[crlf][crlf]"
+        return {k: v for k, v in info.items() if v is not None}
     info: dict = {"protocol": protocol, "transport": transport}
     if path and transport in ("ws", "httpupgrade", "grpc", "xhttp"):
         info["path"] = path
@@ -80,18 +93,6 @@ def connection_info(protocol: str, transport: str, path: str | None, creds: dict
                      "xhttp": {"enabled": transport == "xhttp", "mode": "auto"} if transport == "xhttp" else None})
     elif protocol == "Trojan":
         info.update({"password": creds.get("password"), "security": "tls", "port": 443})
-    elif protocol == "SSH":
-        # SSH: identifiers + every port variant returned directly (Payload 80, WS 443 TLS, direct 22)
-        info.update({
-            "username": creds.get("username"),
-            "password": creds.get("password"),
-            "port_direct": 22,          # OpenSSH / Dropbear direct
-            "port_payload": 80,         # SSH Payload (HTTP injector)
-            "port_ws_tls": 443,         # SSH WebSocket over TLS
-            "ws_path": path if transport in ("ws", "tls") else None,
-        })
-        if transport == "payload":
-            info["payload"] = f"GET / HTTP/1.1[crlf]Host: {creds.get('domain', 'HOST')}[crlf]Upgrade: websocket[crlf][crlf]"
     elif protocol in ("Hysteria", "Hysteria2", "TUIC"):
         # QUIC/UDP: Hysteria2 & TUIC default UDP 443 (cannot share — different ports if both)
         info.update({"auth": creds.get("password") or creds.get("uuid"), "port_udp": 443, "congestion": "bbr"})
@@ -114,6 +115,108 @@ def validate_config(protocol: str, transport: str) -> tuple[bool, str]:
     spec = MATRIX.get(protocol)
     if not spec:
         return False, f"Unknown protocol {protocol}"
-    if transport not in spec["transports"]:
+    if protocol == "SSH":
+        # Validated SSH logic: SSH has NO transport (and never a PATH).
+        if transport not in ("", "raw", None):
+            return False, "SSH has no 'transport' — choose a connection type instead (direct/payload/ws-tls)"
+        return True, ""
+    if transport not in spec.get("transports", []):
         return False, f"Transport {transport} not supported for {protocol}"
     return True, ""
+
+
+# ── Per-protocol form fields — the SINGLE source of truth for the three UIs ──
+# (terminal, web panel, Telegram bot all fetch these via /api/protocols/fields).
+# "validated: true" = logic confirmed by the owner. Others are PROPOSALS built
+# from the engine documentation and the original script — they are NOT offered
+# for client creation until the owner validates them one by one (his method).
+PROTOCOL_FIELDS = {
+    "SSH": {"validated": True, "fields": [
+        {"name": "username", "label": "Username", "type": "text", "required": True,
+         "help": "3-32 chars, lowercase letters/digits/._- (real Linux user created on the VPS)"},
+        {"name": "password", "label": "Password", "type": "text", "required": True,
+         "help": "4-64 chars, no spaces and no ':'"},
+        {"name": "connection_type", "label": "Connection type", "type": "choice",
+         "choices": ["all", "direct", "payload", "ws-tls"], "default": "all", "required": True,
+         "help": "direct=22 · payload=80 (HTTP injector) · ws-tls=443 · all=the three"},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
+    ]},
+    # ── Proposals pending owner validation (docs + original script, nothing invented) ──
+    "VLESS": {"validated": False, "fields": [
+        {"name": "username", "label": "Username", "type": "text", "required": True},
+        {"name": "uuid", "label": "UUID", "type": "generated", "help": "auto-generated by the server"},
+        {"name": "transport", "label": "Transport", "type": "choice", "choices": ["tcp", "ws", "grpc", "xhttp", "httpupgrade"], "required": True},
+        {"name": "security", "label": "Security", "type": "choice", "choices": ["tls", "reality", "none"], "required": True},
+        {"name": "sni_host", "label": "SNI / Host", "type": "text", "required": False},
+        {"name": "path", "label": "PATH", "type": "text", "required": False, "help": "ONLY for ws/httpupgrade/xhttp transports"},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
+    ]},
+    "VMess": {"validated": False, "fields": [
+        {"name": "username", "label": "Username", "type": "text", "required": True},
+        {"name": "uuid", "label": "UUID", "type": "generated"},
+        {"name": "transport", "label": "Transport", "type": "choice", "choices": ["tcp", "ws", "grpc", "xhttp", "httpupgrade"], "required": True},
+        {"name": "security", "label": "Security", "type": "choice", "choices": ["tls", "none"], "required": True},
+        {"name": "path", "label": "PATH", "type": "text", "required": False, "help": "ONLY for ws/httpupgrade/xhttp transports"},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
+    ]},
+    "Trojan": {"validated": False, "fields": [
+        {"name": "username", "label": "Username", "type": "text", "required": True},
+        {"name": "password", "label": "Password", "type": "generated_or_chosen", "required": True},
+        {"name": "transport", "label": "Transport", "type": "choice", "choices": ["tcp", "ws", "grpc"], "required": True},
+        {"name": "sni", "label": "SNI", "type": "text", "required": False},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
+    ]},
+    "UDP-Custom": {"validated": False, "fields": [
+        {"name": "username", "label": "Username", "type": "text", "required": True},
+        {"name": "password", "label": "Password", "type": "text", "required": True},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
+    ]},
+    "ZiVPN": {"validated": False, "fields": [
+        {"name": "username", "label": "Username", "type": "text", "required": True},
+        {"name": "password", "label": "Password", "type": "text", "required": True,
+         "help": "must be unique — it IS the engine authentication key"},
+        {"name": "days", "label": "Duration (days)", "type": "int", "min": 1, "max": 3650, "default": 30},
+        {"name": "quota_gb", "label": "Quota (GB)", "type": "int", "min": 0, "max": 1000000, "default": 50},
+    ]},
+}
+
+
+def validate_client_fields(protocol: str, data: dict) -> tuple[dict, str]:
+    """Central server-side validation of client-creation fields, per protocol.
+    Returns (clean_fields, error). SSH logic validated by the owner 2026-12-25."""
+    if protocol != "SSH":
+        return dict(data), ""  # other protocols: existing flows, validated progressively
+    from ..validation import check_vpn_username, check_ssh_password, ValidationError
+    if data.get("transport"):
+        return {}, "SSH has no 'transport' field — choose a connection type (direct/payload/ws-tls)"
+    if data.get("path"):
+        return {}, "SSH has no 'PATH' field — that field belongs to ws/grpc/xhttp protocols"
+    try:
+        username = check_vpn_username(data.get("username") or "", system=True)
+        password = check_ssh_password(data.get("password") or "")
+    except ValidationError as e:
+        return {}, str(e)
+    ctype = data.get("connection_type") or "all"
+    if ctype not in ("all", "direct", "payload", "ws-tls"):
+        return {}, "Connection type must be one of: all, direct, payload, ws-tls"
+    return {"username": username, "password": password, "connection_type": ctype}, ""
+
+
+def ssh_connection_card(domain: str, username: str, password: str, connection_type: str,
+                        expires: str | None, quota_gb: int) -> dict:
+    """Clean, readable SSH account card — what the creator needs to give the client."""
+    ports = {"direct": 22, "payload": 80, "ws-tls": 443}
+    card = {"protocol": "SSH", "username": username, "password": password,
+            "connection_type": connection_type, "expires": expires, "quota_gb": quota_gb}
+    if connection_type == "all":
+        card["connections"] = {t: f"{domain}:{p}" for t, p in ports.items()}
+    else:
+        card["connection"] = f"{domain}:{ports[connection_type]}"
+    if connection_type in ("payload", "ws-tls", "all"):
+        card["payload"] = f"GET / HTTP/1.1[crlf]Host: {domain}[crlf]Upgrade: websocket[crlf][crlf]"
+    return card

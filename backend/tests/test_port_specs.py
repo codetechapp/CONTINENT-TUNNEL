@@ -9,30 +9,33 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 
 # --- SSH: identifiers + ports of each variant returned directly ---
 def test_ssh_connection_info_ports():
-    creds = generate_credentials("SSH")
-    info = connection_info("SSH", "ws", "/ssh", creds)
-    assert info["username"] == creds["username"]
-    assert info["password"] == creds["password"]
+    """Owner-validated SSH logic: chosen credentials, ports per connection type, NO path."""
+    creds = {"username": "u1", "password": "p1", "connection_type": "all"}
+    info = connection_info("SSH", "raw", None, creds)
+    assert info["username"] == "u1" and info["password"] == "p1"
     assert info["port_direct"] == 22
     assert info["port_payload"] == 80
     assert info["port_ws_tls"] == 443
-    assert info["ws_path"] == "/ssh"
+    assert "ws_path" not in info and "path" not in info  # SSH has NO path
 
 
-def test_ssh_payload_transport():
-    ok, _ = validate_config("SSH", "payload")
-    assert ok, "SSH payload variant must be a valid transport"
-    creds = generate_credentials("SSH")
-    info = connection_info("SSH", "payload", None, creds)
+def test_ssh_has_no_transport():
+    ok, err = validate_config("SSH", "payload")
+    assert not ok and "no 'transport'" in err, "SSH transports must be refused (validated logic)"
+    ok, _ = validate_config("SSH", "raw")
+    assert ok, "plain raw (no transport) is accepted for SSH"
+    creds = {"username": "u1", "password": "p1", "connection_type": "payload", "domain": "d.com"}
+    info = connection_info("SSH", "raw", None, creds)
     assert info["port_payload"] == 80
     assert "Upgrade: websocket" in info["payload"]
 
 
 def test_ssh_uri_ports():
-    creds = generate_credentials("SSH")
-    assert build_client_uri("SSH", "d.com", 0, creds, "raw", None).endswith("@d.com:22#CT")
-    assert build_client_uri("SSH", "d.com", 0, creds, "payload", None).endswith("@d.com:80#CT")
-    assert build_client_uri("SSH", "d.com", 0, creds, "ws", "/ssh").endswith("@d.com:443#CT")
+    """Port comes from the CHOSEN connection type: direct 22, payload 80, ws-tls 443."""
+    base = {"username": "u1", "password": "p1"}
+    assert build_client_uri("SSH", "d.com", 0, {**base, "connection_type": "direct"}, "raw", None).endswith("@d.com:22#CT")
+    assert build_client_uri("SSH", "d.com", 0, {**base, "connection_type": "payload"}, "raw", None).endswith("@d.com:80#CT")
+    assert build_client_uri("SSH", "d.com", 0, {**base, "connection_type": "ws-tls"}, "raw", None).endswith("@d.com:443#CT")
 
 
 # --- VMess/VLESS standard: TLS 443 / NTLS 80 ---

@@ -7,7 +7,8 @@ from ..database import get_db
 from ..models import Client, VpnConfig, User, TrafficUsage
 from ..services.durations import check_create_duration, check_renewal
 from ..services.quotas import allocate, release
-from ..services.protocols import generate_credentials, build_client_uri, validate_config, connection_info
+from ..services.protocols import (generate_credentials, build_client_uri, validate_config, connection_info,
+                                   validate_client_fields, ssh_connection_card)
 from ..services import engines
 from ..services.audit import audit
 from ..config import get_settings
@@ -22,6 +23,14 @@ class CreateClientIn(BaseModel):
     config_id: str = Field(max_length=36)
     days: int = 30
     quota_gb: int = 50
+    # Per-protocol fields (validated logic, SSH first): the CREATOR chooses the
+    # credentials the protocol needs — never a universal form.
+    password: str | None = Field(default=None, max_length=128)
+    connection_type: str | None = Field(default=None, max_length=16)
+    # transport/path are accepted ONLY to be REFUSED explicitly for protocols
+    # that must not have them (owner requirement: no misplaced fields, ever).
+    transport: str | None = Field(default=None, max_length=32)
+    path: str | None = Field(default=None, max_length=255)
 
 class QuotaIn(BaseModel):
     quota_gb: int
@@ -56,6 +65,13 @@ def _get_client_scoped(db: Session, actor: User, client_id: str) -> Client:
 
 @router.post("/")
 def create_client(body: CreateClientIn, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    cfg = db.query(VpnConfig).filter(VpnConfig.id == body.config_id).first()
+    if not cfg:
+        raise HTTPException(404, "Config not found")
+
+    if cfg.protocol == "SSH":
+        return _create_ssh_client(body, cfg, req, actor, db)
+
     try:
         username = check_username(body.username)
         check_days(body.days)
@@ -64,9 +80,6 @@ def create_client(body: CreateClientIn, req: Request, actor: User = Depends(curr
         raise HTTPException(400, str(e))
     if db.query(Client).filter(Client.username == username).first():
         raise HTTPException(400, "Username already exists")
-    cfg = db.query(VpnConfig).filter(VpnConfig.id == body.config_id).first()
-    if not cfg:
-        raise HTTPException(404, "Config not found")
     ok, err = check_create_duration(actor.role, body.days)
     if not ok:
         raise HTTPException(400, err)
@@ -77,7 +90,7 @@ def create_client(body: CreateClientIn, req: Request, actor: User = Depends(curr
             raise HTTPException(400, err2)
     creds = generate_credentials(cfg.protocol)
     cred_enc = security.encrypt(creds.get("password", creds.get("uuid", "")))
-    # userpass protocols (SSH, SOCKS, UDP-Custom, ZiVPN...): store the username encrypted too
+    # userpass protocols (SOCKS, UDP-Custom, ZiVPN...): store the username encrypted too
     user_enc = security.encrypt(creds["username"]) if creds.get("username") else None
     c = Client(username=username, config_id=cfg.id, created_by=actor.id,
                cred_uuid=creds.get("uuid"), cred_password_enc=cred_enc,
@@ -86,20 +99,76 @@ def create_client(body: CreateClientIn, req: Request, actor: User = Depends(curr
     db.add(c)
     db.commit()
     audit(db, actor.id, "client.create", "client", c.id, f'{{"username":"{username}","quota_gb":{quota_gb}}}', req.client.host if req.client else "")
-    # Real engine provisioning: SSH accounts are backed by a system user on the VPS
-    engine_detail = None
-    if engines.is_ssh_engine(cfg) and creds.get("username"):
-        ok_eng, detail = engines.provision_ssh_user(creds["username"], creds.get("password", ""), body.days)
-        engine_detail = detail
-        if not ok_eng:
-            engine_detail = f"engine_warning: {detail}"
     domain = get_settings().panel_domain or "panel.local"
     uri = build_client_uri(cfg.protocol, domain, _first_port(cfg.ports), creds, cfg.transport, cfg.path,
                            security=_security_for_ports(cfg.ports))
+    return {"id": c.id, "username": c.username, "uri": uri, "expires_at": c.expires_at.isoformat(),
+            "quota_bytes": c.quota_bytes, "used_bytes": 0}
+
+
+def _create_ssh_client(body: CreateClientIn, cfg: VpnConfig, req: Request, actor: User, db: Session):
+    """SSH — owner-validated logic (2026-12-25): the CREATOR types username+password
+    and the connection type (direct 22 / payload 80 / ws-tls 443 / all). Real system
+    provisioning, duplicate refusal centralized here for ALL three interfaces,
+    transactional: a failed engine leaves NOTHING half-created."""
+    fields, err = validate_client_fields("SSH", {
+        "username": body.username, "password": body.password,
+        "connection_type": body.connection_type,
+        "transport": body.transport, "path": body.path,
+    })
+    if err:
+        raise HTTPException(400, err)
+    username = fields["username"]; password = fields["password"]; ctype = fields["connection_type"]
+    try:
+        check_days(body.days)
+        quota_gb = check_gb(body.quota_gb) or 0
+    except ValidationError as e:
+        raise HTTPException(400, str(e))
+    # Centralized duplicate refusal — panel first, then the REAL VPS passwd base.
+    if db.query(Client).filter(Client.username == username).first():
+        raise HTTPException(400, f"Username '{username}' already exists in the panel — choose another one")
+    if engines.ssh_system_user_exists(username):
+        raise HTTPException(400, f"Username '{username}' already exists on this VPS (system user) — choose another one")
+    ok, err = check_create_duration(actor.role, body.days)
+    if not ok:
+        raise HTTPException(400, err)
+    quota_bytes = quota_gb * 1024**3
+    if actor.role != "super_admin":
+        ok2, err2 = allocate(db, actor, quota_bytes)
+        if not ok2:
+            raise HTTPException(400, err2)
+    # 1) real system provisioning FIRST — if it fails, quota is released and nothing is stored
+    ok_eng, detail = engines.provision_ssh_user(username, password, body.days)
+    if not ok_eng:
+        if actor.role != "super_admin" and quota_bytes:
+            release(db, actor, quota_bytes)
+        raise HTTPException(400, f"SSH engine: {detail} — client NOT created, quota released")
+    # 2) kernel traffic accounting for this user (validated method; honest when unavailable)
+    acc_ok, acc_detail = engines.ensure_ssh_accounting(username)
+    # 3) DB row — the VPN username IS the client username (one identifier everywhere)
+    c = Client(username=username, config_id=cfg.id, created_by=actor.id,
+               cred_password_enc=security.encrypt(password), cred_username_enc=None,
+               connection_type=ctype,
+               quota_bytes=quota_bytes, expires_at=datetime.now(timezone.utc) + timedelta(days=body.days))
+    try:
+        db.add(c)
+        db.commit()
+    except Exception:
+        db.rollback()
+        engines.delete_ssh_user(username)  # rollback the system user too — no half-accounts
+        if actor.role != "super_admin" and quota_bytes:
+            release(db, actor, quota_bytes)
+        raise HTTPException(500, "Database error — client NOT created, system user rolled back, quota released")
+    audit(db, actor.id, "client.create", "client", c.id,
+          f'{{"username":"{username}","protocol":"SSH","connection_type":"{ctype}","quota_gb":{quota_gb}}}',
+          req.client.host if req.client else "")
+    domain = get_settings().panel_domain or "panel.local"
+    uri = build_client_uri("SSH", domain, 0, {"username": username, "password": password, "connection_type": ctype}, "", None)
+    card = ssh_connection_card(domain, username, password, ctype, c.expires_at.isoformat(), quota_gb)
     out = {"id": c.id, "username": c.username, "uri": uri, "expires_at": c.expires_at.isoformat(),
-           "quota_bytes": c.quota_bytes, "used_bytes": 0}
-    if engine_detail is not None:
-        out["engine"] = engine_detail
+           "quota_bytes": c.quota_bytes, "used_bytes": 0, "account": card,
+           "engine": detail,
+           "traffic_accounting": acc_detail if acc_ok else f"unavailable: {acc_detail}"}
     return out
 
 @router.get("/")
@@ -149,13 +218,17 @@ def _effective_status(c: Client) -> str:
     return c.status
 
 def _ssh_engine_user(c: Client, cfg) -> str | None:
-    """System username backing this client (SSH engine only), decrypted on demand."""
-    if not engines.is_ssh_engine(cfg) or not c.cred_username_enc:
+    """System username backing this client (SSH engine only).
+    Validated logic: the VPN username IS the client username (new clients);
+    legacy clients with a generated system user keep working via cred_username_enc."""
+    if not engines.is_ssh_engine(cfg):
         return None
-    try:
-        return security.decrypt(c.cred_username_enc)
-    except ValueError:
-        return None
+    if c.cred_username_enc:
+        try:
+            return security.decrypt(c.cred_username_enc)
+        except ValueError:
+            return None
+    return c.username
 
 def _engine_action(c: Client, db: Session, action, *args):
     """Run a real engine action for SSH clients; report honestly, never fake success."""
@@ -196,6 +269,11 @@ def get_credentials(client_id: str, req: Request, actor: User = Depends(current_
             creds["username"] = security.decrypt(c.cred_username_enc)
         except ValueError:
             creds["username"] = None
+    elif cfg and cfg.protocol == "SSH":
+        creds["username"] = c.username
+    if cfg and cfg.protocol == "SSH":
+        creds["connection_type"] = getattr(c, "connection_type", None) or "all"
+        creds["domain"] = get_settings().panel_domain or "panel.local"
     info = connection_info(cfg.protocol, cfg.transport, cfg.path, creds) if cfg else {}
     audit(db, actor.id, "client.credentials.view", "client", c.id, "{}", req.client.host if req.client else "")
     return {"username": c.username, "protocol": cfg.protocol if cfg else None,

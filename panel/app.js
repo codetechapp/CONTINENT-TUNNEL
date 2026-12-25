@@ -202,7 +202,7 @@ function layout(contentHTML){
       <nav class="nav">${navItems().map(n=>`<a href="${n.href}" class="${route===n.href.replace('#/','')?'active':''}"><span>${n.icon}</span>${esc(n.label)}</a>`).join('')}</nav>
       <div class="sidebar-footer" style="position:sticky;bottom:0;background:var(--bg2,#111);padding-top:8px;border-top:1px solid var(--line,#333)">
         <button class="btn danger" id="logout-btn" style="width:100%">⏻ ${t('logout')}</button>
-        <div style="text-align:center;margin-top:8px;font-size:12px;opacity:.7">🜲 PPS_TECH 🜲</div>
+        <div style="text-align:center;margin-top:8px;font-size:12px;opacity:.7">🜲 PPS TECH 🜲</div>
       </div>
     </aside>
     <div class="main">
@@ -446,7 +446,7 @@ function pageLogin(){
     <div class="field"><label>${t('username')}</label><input class="input" id="login-user" placeholder="user@example" autocomplete="username"><div class="error-text" id="err-user"></div></div>
     <div class="field"><label>${t('password')}</label><input class="input" id="login-pass" type="password" placeholder="••••••" autocomplete="current-password"><div class="error-text" id="err-pass"></div></div>
     <button class="btn primary" id="btn-login" style="width:100%">${t('login')}</button>
-    <p class="muted" style="text-align:center;margin-top:14px;font-size:12px">🜲 PPS_TECH 🜲</p>
+    <p class="muted" style="text-align:center;margin-top:14px;font-size:12px">🜲 PPS TECH 🜲</p>
   </div></div>`;
 }
 function pageError(kind){

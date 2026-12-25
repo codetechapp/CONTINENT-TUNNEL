@@ -55,6 +55,7 @@ class Client(Base):
     cred_uuid = Column(String(64), nullable=True)
     cred_password_enc = Column(Text, nullable=True)
     cred_username_enc = Column(Text, nullable=True)  # SSH / userpass protocols (encrypted)
+    connection_type = Column(String(16), nullable=True)  # SSH validated logic: direct|payload|ws-tls|all
     quota_bytes = Column(BigInteger, default=0)
     used_bytes = Column(BigInteger, default=0)
     expires_at = Column(DateTime(timezone=True), nullable=False)
