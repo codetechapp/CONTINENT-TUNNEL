@@ -87,6 +87,20 @@ class BotSettings(Base):
     secret_hash = Column(String(128), nullable=True)  # sha256 of the bot service secret
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
+class BotAccessRequest(Base):
+    """§2.1 — a Telegram user without authorization asks to join the service.
+    The super admin sees the request (with the sender's Telegram id), and can
+    accept it (mapped to a panel account) or refuse it — from bot buttons."""
+    __tablename__ = "bot_access_requests"
+    id = Column(String(36), primary_key=True, default=uid)
+    tg_id = Column(BigInteger, nullable=False, index=True)  # Telegram user id
+    tg_username = Column(String(128), default="")           # @username if any
+    message = Column(Text, default="")                      # the user's own message
+    status = Column(String(16), default="pending")          # pending/accepted/refused
+    handled_by = Column(String(36), nullable=True)          # super admin user id
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    handled_at = Column(DateTime(timezone=True), nullable=True)
+
 class Client(Base):
     __tablename__ = "clients"
     id = Column(String(36), primary_key=True, default=uid)

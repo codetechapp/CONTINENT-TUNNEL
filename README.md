@@ -245,3 +245,70 @@ puis relance `./installer/install.sh` — il reprend au jalon du certificat. Ne 
 ---
 
 🜲 PPS_TECH 🜲 — CONTINENT TUNNEL
+
+---
+
+## Overhaul 2026-12-26 (branch mission) — summary
+
+### Telegram bot — fully button-driven
+- Inline-button navigation everywhere: dynamic main menu built from the REAL
+  permissions returned by the backend, protocol sub-menus, paginated client
+  lists with refresh, back/cancel/confirm/home buttons, confirmations before
+  sensitive operations, navigation sessions that expire after 10 minutes.
+- Unauthorized users get a clear message and a **request-access** button: they
+  write a message, every super admin is notified with the sender's Telegram id
+  and Accept/Refuse buttons; on acceptance the user is mapped to a panel
+  account and can use the bot again.
+- Step-by-step client creation (configuration → username → password →
+  connection type → duration 7-30 days → quota → recap → confirm) and account
+  creation with the SAME backend routes as the panel.
+- Sober identity: no vendor signature and no crown symbol in the bot.
+
+### Configurations & PATHs (§1, §4, §5)
+- ONE free-form, optionally empty PATH per VMess/VLESS configuration, stored
+  with the configuration and used automatically when clients are created;
+  editable later (super admin) with a coherent, non-destructive result.
+- Custom PATHs now get a REAL external endpoint: a new Xray inbound on a free
+  loopback port + an nginx location proxying to it (backup, validation,
+  rollback). Previously nginx only proxied the fixed default paths, so custom
+  PATH links did not work from external VPN apps.
+- Configuration attribution is enforced server-side on client creation, and
+  resellers can delegate ONLY the resources they themselves hold
+  (`PUT /api/users/{id}/resources`, `config_ids`/`node_ids` at user creation).
+
+### Quotas & durations (§2.5, §6)
+- Fixed the "Illimité" display bug: `/api/quotas/me` now returns the
+  `allocated_bytes`/`used_bytes`/`remaining_bytes` keys the panel reads (plus
+  legacy aliases). 0 GB is limited-to-zero, never silently unlimited; only the
+  super admin can create an unlimited account, and non-super-admin creators
+  must set an explicit quota.
+- Creation duration is **7-30 days for every role and every interface**;
+  renewal is **max 30 days per operation** — no Telegram/panel bypass.
+
+### Terminal v1.0.2 (§9, §10)
+- Single version source (`terminal/ct_ui.sh`: `CT_VERSION="1.0.2"`), shown in
+  the banner, login, exit and `menu.sh --version`.
+- Choice normalization: `01`/`1`, `a`/`A`, surrounding spaces; empty or invalid
+  entries produce a clear message and re-ask instead of closing the menu.
+- Frames adapt to the real terminal width (clamped), Unicode wide characters
+  are measured properly (cached, stdlib-only) with an ASCII/no-color fallback.
+- New `terminal/update.sh`: `version`, `check` (published vs installed) and
+  `apply` (timestamped backup → git pull → sync → service restart → health
+  check, with rollback instructions). User data, secrets and configurations
+  are never touched. Reachable from menu E → option 5.
+
+### Panel visuals (§8)
+- Same ocean-blue identity, slightly more present: lifted background, subtle
+  blurred wave shapes, coherent rounded corners, modal backdrop with darkening
+  + soft blur, custom select chevrons and thin ocean scrollbars (no system
+  look). Configurations can be edited from the panel.
+
+### Tests
+- `backend/tests/test_mission_2026.py`: 16 new tests (quota keys, no silent
+  unlimited, uniform durations, PATH rules + REAL endpoint provisioning on
+  temp Xray/nginx files, attribution & delegation, full Telegram access-request
+  flow, bot/terminal/panel static guards).
+- Full battery: **122 passed**. E2E smoke: **18/18**.
+- Not executed here (needs the VPS/external network): live connections from
+  external VPN apps and the live Telegram round-trip — see
+  `docs/LIMITATIONS.md`.

@@ -73,12 +73,12 @@ def test_cannot_elevate(db):
     assert not can_create_role(admin, "super_admin")
 
 # --- Durations ---
-def test_max_30_days_for_limited_roles():
-    ok, _ = check_create_duration("reseller", 31)
-    assert not ok
+def test_max_30_days_for_all_roles():
+    # owner rule 2026-12-26: max 30 days for EVERY role, no super-admin bypass
+    for role in ("reseller", "admin", "super_admin"):
+        ok, _ = check_create_duration(role, 31)
+        assert not ok
     ok, _ = check_create_duration("admin", 30)
-    assert ok
-    ok, _ = check_create_duration("super_admin", 365)
     assert ok
 
 def test_backend_refuses_31_even_modified_request():
@@ -98,10 +98,20 @@ def test_renewal_window_7_days():
     ok, _ = check_renewal("reseller", soon, 30, False)  # not creator
     assert not ok
 
-def test_super_admin_free_durations():
-    assert check_create_duration("super_admin", 1)[0]
-    assert check_create_duration("super_admin", 90)[0]
-    assert check_create_duration("super_admin", 365)[0]
+def test_duration_rule_is_uniform_all_roles():
+    # owner rule 2026-12-26: creation is 7-30 days for EVERY role and interface
+    for role in ("super_admin", "admin", "reseller", "sub_reseller"):
+        assert not check_create_duration(role, 1)[0], "minimum is 7 days"
+        assert not check_create_duration(role, 90)[0], "maximum is 30 days"
+        assert check_create_duration(role, 7)[0]
+        assert check_create_duration(role, 30)[0]
+
+
+def test_renewal_max_30_days_even_for_super_admin():
+    ok, _ = check_renewal("super_admin", None, 31, True)
+    assert not ok, "renewal max 30 days per operation — no bypass"
+    ok, _ = check_renewal("super_admin", None, 30, True)
+    assert ok
 
 # --- Quotas atomic ---
 def test_quota_allocation_atomic(db):

@@ -43,7 +43,7 @@ en:{
   emptyClients:'No clients yet', emptyClientsHint:'Create your first VPN client — it will be visible immediately in the terminal and the Telegram bot.',
   createClient:'Create client', connectionInfo:'Connection info',
   credentialsNote:'Every consultation is logged. Panel passwords are never recoverable.',
-  language:'Language', saved:'Saved', deleted:'Deleted', error:'Error',
+  language:'Language', saved:'Saved', save:'Save', deleted:'Deleted', error:'Error',
   confirmDelete:'Delete permanently? This action is confirmed and audited.',
   confirmBulk:(n,a)=>`${a} ${n} client(s)? Each result will be reported honestly.`,
   created:'Created', result:'Result', refunded:'Quota refunded (non-consumed only)',
@@ -99,6 +99,7 @@ en:{
   botGuideSteps:'1) In Telegram, open @BotFather → send /newbot → copy the token.\n2) Paste the token below and press Save — THE TOKEN COMES FIRST.\n3) Press Start. The service secret was already configured by the installer (the “Initialize” button is only for rotating it).\n4) Get your numeric id from @userinfobot, then add it below in “Authorized Telegram admins” with your panel account — THE IDS COME AFTER THE TOKEN.\n5) Open your bot in Telegram → send /start. Done.',
   botTokenFirst:'Step 1 — bot token (from @BotFather). Paste it and Save first.',
   pathHint:'Optional, must start with / (ws/xhttp only)', sni:'SNI (optional)',
+  cfgPathHint:'ONE PATH per configuration — any custom value (/vpn, /ws, /…) or empty. Used automatically when creating clients from this configuration.',
   security:'Security', tls:'TLS (443)', none:'None (80)',
   noPathForGrpc:'gRPC has no PATH — the service name is fixed by the engine.',
   createAdmin:'Create administrator', createReseller:'Create reseller', createSubReseller:'Create sub-reseller',
@@ -134,7 +135,7 @@ fr:{
   emptyClients:'Aucun client pour le moment', emptyClientsHint:'Créez votre premier client VPN — il sera immédiatement visible dans le terminal et le bot Telegram.',
   createClient:'Créer un client', connectionInfo:'Infos de connexion',
   credentialsNote:'Chaque consultation est journalisée. Les mots de passe panel ne sont jamais récupérables.',
-  language:'Langue', saved:'Enregistré', deleted:'Supprimé', error:'Erreur',
+  language:'Langue', saved:'Enregistré', save:'Enregistrer', deleted:'Supprimé', error:'Erreur',
   confirmDelete:'Supprimer définitivement ? Action confirmée et journalisée.',
   confirmBulk:(n,a)=>`${a} ${n} client(s) ? Chaque résultat sera rapporté honnêtement.`,
   created:'Créé', result:'Résultat', refunded:'Quota restitué (non-consommé uniquement)',
@@ -190,6 +191,7 @@ fr:{
   botGuideSteps:'1) Dans Telegram, ouvre @BotFather → envoie /newbot → copie le token.\n2) Colle le token ci-dessous et clique Enregistrer — LE TOKEN D’ABORD.\n3) Clique Démarrer. Le secret de service est DÉJÀ configuré par l’installation (le bouton « Initialiser » ne sert qu’à le changer).\n4) Récupère ton ID numérique avec @userinfobot, puis ajoute-le dans « Admins Telegram autorisés » avec ton compte panel — LES IDS VIENNENT APRÈS LE TOKEN.\n5) Ouvre ton bot dans Telegram → envoie /start. C’est fini.',
   botTokenFirst:'Étape 1 — token du bot (via @BotFather). Colle-le et enregistre d’abord.',
   pathHint:'Optionnel, doit commencer par / (ws/xhttp uniquement)', sni:'SNI (optionnel)',
+  cfgPathHint:'UN SEUL PATH par configuration — toute valeur (/vpn, /ws, /…) ou vide. Utilisé automatiquement à la création des clients depuis cette configuration.',
   security:'Sécurité', tls:'TLS (443)', none:'Aucun (80)',
   noPathForGrpc:"gRPC n'a pas de PATH — le nom de service est fixé par le moteur.",
   createAdmin:'Créer un administrateur', createReseller:'Créer un revendeur', createSubReseller:'Créer un sous-revendeur',
@@ -623,7 +625,7 @@ function pageConfigs(){
       <dt>${t('transport')}</dt><dd>${esc(c.transport||'—')}</dd>
       <dt>${t('path')}</dt><dd>${esc(c.path||'—')}</dd>
       <dt>${t('ports')}</dt><dd>${esc(c.ports||'—')}</dd>
-    </dl>`:`<p class="muted">${LANG==='fr'?'Configuration autorisée pour votre compte.':'Configuration authorized for your account.'}</p>`}
+    </dl><button class="btn small" style="margin-top:10px" data-cfg-edit="${c.id}">${t('edit')}</button>`:`<p class="muted">${LANG==='fr'?'Configuration autorisée pour votre compte.':'Configuration authorized for your account.'}</p>`}
   </div>`).join('') || `<p class="muted">${t('noResults')}</p>`}
   </div>`;
 }
@@ -972,6 +974,7 @@ function bindPage(){
 
   // configs
   const bcc = $('#btn-create-config'); if(bcc) bcc.onclick = openCreateConfig;
+  $$('[data-cfg-edit]').forEach(b=> b.onclick=()=> openEditConfig(b.dataset.cfgEdit));
 
   // bot
   if(PAGE==='bot') bindBot();
@@ -1324,7 +1327,13 @@ function openCreateConfig(){
     const isTr = TR_PROTOS.includes(pr);
     $('#cc-tr-field').style.display = isTr ? '' : 'none';
     const trv = $('#cc-transport').value;
-    $('#cc-path-field').style.display = (isTr && (trv==='ws' || trv==='xhttp')) ? '' : 'none';
+    // §1: one free-form PATH per VMess/VLESS configuration, optionally empty —
+    // never imposed, never duplicated per client. Other protocols keep their
+    // validated rules (PATH only for ws/xhttp).
+    const pathVisible = (pr==='VLESS' || pr==='VMess') ? true : (isTr && (trv==='ws' || trv==='xhttp'));
+    $('#cc-path-field').style.display = pathVisible ? '' : 'none';
+    $('#cc-path-field label').textContent = (pr==='VLESS' || pr==='VMess') ? t('path') : t('path')+' (ws/xhttp)';
+    if(pr==='VLESS' || pr==='VMess') $('#cc-path-field .hint').textContent = t('cfgPathHint');
     $('#cc-proto-hint').textContent = pr==='SSH' ? t('cfgSshHint') : (isTr ? '' : t('cfgPortsHint'));
     $('#cc-ports').placeholder = pr==='SSH' ? '22,80,443' : '443,80';
   };
@@ -1340,11 +1349,38 @@ function openCreateConfig(){
       if(isTr){
         body.transport = $('#cc-transport').value;
         const trv = body.transport;
-        body.path = (trv==='ws'||trv==='xhttp') ? ($('#cc-path').value.trim()||null) : null;
+        if(pr==='VLESS' || pr==='VMess'){
+          body.path = $('#cc-path').value.trim()||null;   // free, optionally empty
+        } else {
+          body.path = (trv==='ws'||trv==='xhttp') ? ($('#cc-path').value.trim()||null) : null;
+        }
       } else { body.transport = ''; body.path = null; }
       await api('POST','/api/configs/', body);
       toast(t('created')); closeModal(); render();
     }catch(e){ $('#cc-err').textContent = e.message; }
+  };
+}
+
+function openEditConfig(id){
+  // §1/§5.1 — modify transport, the single PATH and ports of a configuration.
+  const c = DATA.configs.find(x=>x.id===id); if(!c) return;
+  openModal(t('edit')+' — '+esc(c.name), `
+    <div class="field"><label>${t('protocol')}</label><input class="input" value="${esc(c.protocol)}" disabled></div>
+    <div class="field"><label>${t('transport')}</label><select class="input" id="ce-transport">
+      ${['raw','ws','grpc','xhttp','udp'].map(x=>`<option ${x===(c.transport||'raw')?'selected':''}>${x}</option>`).join('')}</select></div>
+    <div class="field"><label>${t('path')}</label><input class="input" id="ce-path" value="${esc(c.path||'')}" placeholder="/vpn (empty = none)">
+      <div class="hint">${t('cfgPathHint')}</div></div>
+    <div class="field"><label>${t('ports')}</label><input class="input" id="ce-ports" value="${esc(c.ports||'')}"></div>
+    <p class="hint">${LANG==='fr'?'Les clients existants gardent leur endpoint d’origine ; les nouveaux utilisent ce PATH.':'Existing clients keep their original endpoint; new clients use this PATH.'}</p>
+    <div class="error-text" id="ce-err"></div>`,
+    `<button class="btn" id="ce-cancel">${t('cancel')}</button><button class="btn primary" id="ce-save">${t('save')||t('saved')}</button>`);
+  $('#ce-cancel').onclick = closeModal;
+  $('#ce-save').onclick = async ()=>{
+    try{
+      await api('PUT',`/api/configs/${id}`,{transport:$('#ce-transport').value,
+        path:$('#ce-path').value.trim(), ports:$('#ce-ports').value.trim()});
+      toast(t('saved')); closeModal(); render();
+    }catch(e){ $('#ce-err').textContent = e.message; }
   };
 }
 

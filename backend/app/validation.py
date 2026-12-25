@@ -93,10 +93,18 @@ def check_domain(v: str) -> str:
     return v.lower()
 
 def check_path(v: str | None) -> str | None:
+    """One free-form PATH per configuration (owner rule 2026-12-26): the admin
+    may type ANY custom value ("/", "/vpn", "/ws", ...) or leave it empty.
+    The only hard constraints are technical: an HTTP path starts with '/', is
+    <= 255 chars and contains no whitespace/control characters."""
     if v in (None, ""):
         return None
-    if len(v) > 255 or not v.startswith("/") or any(c in v for c in " \t\n\"'<>"):
-        raise ValidationError("PATH must start with / and contain no spaces/quotes")
+    v = str(v).strip()
+    if not v:
+        return None
+    if len(v) > 255 or not v.startswith("/") or any(c.isspace() or ord(c) < 32 for c in v):
+        raise ValidationError("PATH must start with / and contain no spaces or control characters "
+                              "(e.g. /, /vpn, /ws — or leave it empty)")
     return v
 
 def check_gb(v) -> int | None:

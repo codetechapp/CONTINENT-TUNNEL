@@ -161,7 +161,9 @@ def test_vless_creation_with_wired_transport_and_links(client, monkeypatch):
     assert r.status_code == 200, r.text
     card = r.json()["account"]
     assert card["uuid"] and len(card["uuid"]) == 36, "UUID auto-generated, never typed"
-    assert card["links"][0].startswith("vless://") and ":443?" in card["links"][0] and "path=/vless" in card["links"][0]
+    assert card["links"][0].startswith("vless://") and ":443?" in card["links"][0]
+    # the configuration's own PATH (/ws) is used automatically (§1)
+    assert "path=/ws" in card["links"][0]
     # suspend → real engine removal called
     monkeypatch.setattr(clients_mod.xray_accounts, "remove_client", lambda *a, **k: (True, "removed"))
     cid = r.json()["id"]
@@ -179,7 +181,9 @@ def test_trojan_password_generated_or_chosen(client, monkeypatch):
     assert r.status_code == 200
     card = r.json()["account"]
     assert card["password"] == "ChosenTr0jan"
-    assert card["links"][0].startswith("trojan://ChosenTr0jan@") and "path=/trws" in card["links"][0]
+    assert card["links"][0].startswith("trojan://ChosenTr0jan@")
+    # the configuration's own PATH (/tr) is used automatically (§1)
+    assert "path=/tr" in card["links"][0]
 
 
 def test_unwired_transport_refused_by_api(client, monkeypatch):

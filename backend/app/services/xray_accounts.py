@@ -155,39 +155,65 @@ def _client_object(protocol: str, username: str, secret: str) -> dict:
         else {"id": secret, "email": username}
 
 
+def _ws_path_of(ib: dict) -> str | None:
+    return ((ib.get("streamSettings") or {}).get("wsSettings") or {}).get("path")
+
+
 def add_client(protocol: str, transport: str, username: str, secret: str,
-               config_path: str | None = None, restart: bool = True) -> tuple:
-    """Add the account to EVERY wired inbound of this protocol+transport
-    (like the original script: one account reachable on all wired ports)."""
+               config_path: str | None = None, restart: bool = True,
+               path: str | None = None, port: int | None = None) -> tuple:
+    """Add the account to the engine inbounds.
+
+    - port given  → ONLY the inbound on that port (a configuration's own
+      endpoint, provisioned by services/endpoints.py for a custom PATH);
+    - path given  → ONLY inbounds whose WebSocket path is exactly that PATH
+      (one PATH per configuration — never several paths mixed together);
+    - neither     → legacy behaviour: every wired inbound of this
+      protocol+transport (one account reachable on all wired ports).
+    """
     if _engine_mock():
         return True, f"xray engine (TEST-MODE mock): {username} added to {protocol}/{transport}"
-    path = config_path or XRAY_CONFIG
-    ok, why = engine_available(path)
+    cfg_path = config_path or XRAY_CONFIG   # file path — never confuse with the WS `path` param
+    ok, why = engine_available(cfg_path)
     if not ok:
         return False, why
-    cfg, err = _load(path)
+    cfg, err = _load(cfg_path)
     if err:
         return False, err
-    inbounds = _account_inbounds(cfg, protocol, transport)
+    if port is not None:
+        inbounds = [ib for ib in cfg.get("inbounds", [])
+                    if ib.get("protocol", "").lower() == protocol.lower()
+                    and str(ib.get("port", "")) == str(port)]
+    elif path:
+        inbounds = [ib for ib in cfg.get("inbounds", [])
+                    if ib.get("protocol", "").lower() == protocol.lower()
+                    and _ws_path_of(ib) == path]
+    else:
+        inbounds = _account_inbounds(cfg, protocol, transport)
     if not inbounds:
+        if port is not None:
+            return False, f"no {protocol} inbound on port {port} — endpoint not provisioned"
+        if path:
+            return False, (f"no {protocol} WebSocket inbound with PATH '{path}' — "
+                           "provision the endpoint for this configuration first")
         return False, f"no {protocol}/{transport} inbound wired in the engine — this transport is not operational here"
     # duplicate inside the engine config too (centralized refusal)
     for ib in inbounds:
         for c in ib.get("settings", {}).get("clients", []) or []:
             if c.get("email") == username:
                 return False, f"account '{username}' already exists in the engine config"
-    okb, bak = _backup(path)
+    okb, bak = _backup(cfg_path)
     if not okb:
         return False, bak
     for ib in inbounds:
         ib.setdefault("settings", {}).setdefault("clients", []).append(
             _client_object(protocol, username, secret))
-    okw, ew = _atomic_write(path, cfg)
+    okw, ew = _atomic_write(cfg_path, cfg)
     if not okw:
         return False, ew
-    okv, ev = _validate_config(path)
+    okv, ev = _validate_config(cfg_path)
     if not okv:
-        shutil.copy2(bak, path)  # real rollback
+        shutil.copy2(bak, cfg_path)  # real rollback
         return False, f"{ev} — original config restored from backup"
     if restart:
         _restart_xray()

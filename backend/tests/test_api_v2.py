@@ -100,8 +100,13 @@ def test_invalid_inputs_rejected(client):
     # negative days
     r = client.post("/api/clients/", headers=h, json={"username": "ok@x", "config_id": cfg_id, "days": -5, "quota_gb": 1})
     assert r.status_code == 400
-    # 31 days for super admin is OK (unlimited) but for admin refused:
+    # config attribution is ENFORCED server-side (owner rule 2026-12-26):
     h2 = login(client, "adm@ct", "secret1")
+    r = client.post("/api/clients/", headers=h2, json={"username": "adm@x", "config_id": cfg_id, "days": 31, "quota_gb": 1})
+    assert r.status_code == 403, "admin has no assignment on this config"
+    adm_id = client.get("/api/users/?q=adm@ct", headers=h).json()["items"][0]["id"]
+    client.post(f"/api/configs/{cfg_id}/assign", headers=h, json={"user_id": adm_id})
+    # 31 days is refused for EVERY role now (7-30 days rule, no bypass):
     r = client.post("/api/clients/", headers=h2, json={"username": "adm@x", "config_id": cfg_id, "days": 31, "quota_gb": 1})
     assert r.status_code == 400
     # huge quota refused
@@ -118,9 +123,10 @@ def test_account_quota_breakdown(client):
     r = client.post("/api/users/", headers=h, json={"username": "rev@ct", "password": "secret1", "role": "reseller", "days": 30, "quota_gb": 50})
     assert r.status_code == 200, r.text
     rev_id = r.json()["id"]
-    # login as reseller, create client 20GB
+    # login as reseller, create client 20GB (config assigned first — enforced)
     hr = login(client, "rev@ct", "secret1")
     cfg_id = client.get("/api/configs/", headers=login(client)).json()[0]["id"]
+    client.post(f"/api/configs/{cfg_id}/assign", headers=h, json={"user_id": rev_id})
     r = client.post("/api/clients/", headers=hr, json={"username": "rc@x", "config_id": cfg_id, "days": 30, "quota_gb": 20})
     assert r.status_code == 200, r.text
     # super admin views grouped breakdown
@@ -148,14 +154,14 @@ def test_role_rules(client):
     r = client.post("/api/users/", headers=ha, json={"username": "a3@ct", "password": "secret1", "role": "admin", "days": 30})
     assert r.status_code == 403
     # admin creates reseller → 200
-    r = client.post("/api/users/", headers=ha, json={"username": "r2@ct", "password": "secret1", "role": "reseller", "days": 30})
+    r = client.post("/api/users/", headers=ha, json={"username": "r2@ct", "password": "secret1", "role": "reseller", "days": 30, "quota_gb": 10})
     assert r.status_code == 200
     # that reseller (no can_create_sub) tries sub_reseller → 403
     hr = login(client, "r2@ct", "secret1")
     r = client.post("/api/users/", headers=hr, json={"username": "s2@ct", "password": "secret1", "role": "sub_reseller", "days": 30})
     assert r.status_code == 403
     # non-super cannot grant can_create_sub (silently false)
-    r = client.post("/api/users/", headers=ha, json={"username": "r3@ct", "password": "secret1", "role": "reseller", "days": 30, "can_create_sub": True})
+    r = client.post("/api/users/", headers=ha, json={"username": "r3@ct", "password": "secret1", "role": "reseller", "days": 30, "quota_gb": 10, "can_create_sub": True})
     assert r.status_code == 200 and r.json()["can_create_sub"] is False
 
 # ---- Role change preserves clients ----
@@ -164,6 +170,8 @@ def test_role_change_preserves_data(client):
     # admin creates a client
     ha = login(client, "adm@ct", "secret1")
     cfg_id = client.get("/api/configs/", headers=h).json()[0]["id"]
+    adm_id0 = client.get("/api/users/?q=adm@ct", headers=h).json()["items"][0]["id"]
+    client.post(f"/api/configs/{cfg_id}/assign", headers=h, json={"user_id": adm_id0})
     r = client.post("/api/clients/", headers=ha, json={"username": "keep@x", "config_id": cfg_id, "days": 30, "quota_gb": 5})
     cid = r.json()["id"]
     adm_id = client.get("/api/users/?q=adm@ct", headers=h).json()["items"][0]["id"]
@@ -194,7 +202,7 @@ def test_super_admin_controls(client):
     client.post("/api/users/", headers=h, json={"username": "childof@ct", "password": "secret1", "role": "reseller", "days": 30})
     # find that reseller and re-parent? Simpler: admin creates a reseller
     client.post("/api/users/", headers=login(client, "adm@ct", r.json()["temporary_password"]),
-                json={"username": "under_adm@ct", "password": "secret1", "role": "reseller", "days": 30})
+                json={"username": "under_adm@ct", "password": "secret1", "role": "reseller", "days": 30, "quota_gb": 10})
     r = client.delete(f"/api/users/{adm_id}", headers=h)
     assert r.status_code == 400  # has children → refused with message
 

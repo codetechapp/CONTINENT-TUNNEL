@@ -76,6 +76,17 @@ def create_client(body: CreateClientIn, req: Request, actor: User = Depends(curr
     if not cfg:
         raise HTTPException(404, "Config not found")
 
+    # §5/§12 — ATTRIBUTION IS ENFORCED HERE, not only hidden in menus: a
+    # non-super-admin may create clients ONLY on configurations assigned to
+    # their own account. Panel, terminal and Telegram all call this same route,
+    # so an attribution removed anywhere stops working everywhere immediately.
+    if actor.role != "super_admin":
+        from ..models import Assignment
+        if not db.query(Assignment).filter(Assignment.config_id == cfg.id,
+                                           Assignment.user_id == actor.id).first():
+            raise HTTPException(403, f"Configuration '{cfg.name}' is not assigned to your account — "
+                                     "ask the super administrator")
+
     # §5 — protocol authorization (server-side, same rule for every interface)
     if not protocol_allowed(db, actor, cfg.protocol):
         raise HTTPException(403, f"You are not authorized to create {cfg.protocol} clients — ask the super administrator")
@@ -620,9 +631,13 @@ def _create_xray_client(body: CreateClientIn, cfg: VpnConfig, req: Request, acto
     engine config with backup + validation + controlled restart, importable
     links like the original script, Reality offered only when really configured."""
     reality_ok, reality_info = xray_accounts.reality_available()
+    # §1 — ONE PATH per configuration: the creator may override it for this
+    # client, otherwise the CONFIGURATION's PATH is used automatically. Empty
+    # configuration PATH → the wired default (/vless, /vmess, /trws, /xhttp).
+    effective_path = body.path if body.path is not None else cfg.path
     fields, err = validate_client_fields(cfg.protocol, {
         "username": body.username, "password": body.password,
-        "transport": body.transport, "path": body.path,
+        "transport": body.transport, "path": effective_path,
         "security": body.security, "sni": body.sni,
         "_reality_available": reality_ok,
     })
@@ -636,10 +651,31 @@ def _create_xray_client(body: CreateClientIn, cfg: VpnConfig, req: Request, acto
         secret = str(_uuid.uuid4())  # UUID auto-generated — never typed
     quota_bytes = quota_gb * 1024**3
     _allocate_or_400(db, actor, quota_bytes)
+    # §1+§4 — provision the REAL external endpoint for this exact PATH before
+    # adding the account: a custom configuration PATH now gets its own Xray
+    # inbound + nginx location, so the generated link actually works externally
+    # (previously nginx only proxied the fixed default paths).
+    endpoint_note = ""
+    port = None
+    if transport == "xhttp" and not fields.get("path"):
+        fields["path"] = "/xhttp"  # wired default XHTTP endpoint
+    if transport in ("ws", "xhttp") and fields.get("path"):
+        from ..services import endpoints
+        ok_ep, ep_detail, port, _deferred = endpoints.ensure_endpoint(
+            cfg.protocol, transport, fields["path"],
+            domain=get_settings().panel_domain or None)
+        if not ok_ep:
+            if actor.role != "super_admin" and quota_bytes:
+                release(db, actor, quota_bytes)
+            raise HTTPException(400, f"Endpoint provisioning failed — client NOT created, quota released: {ep_detail}")
+        endpoint_note = ep_detail
     if transport == "reality":
         ok_eng, detail = xray_accounts.add_reality_client(username, secret)
     else:
-        ok_eng, detail = xray_accounts.add_client(cfg.protocol, transport, username, secret)
+        ok_eng, detail = xray_accounts.add_client(
+            cfg.protocol, transport, username, secret,
+            path=fields.get("path") if transport == "ws" else None,
+            port=port)
     if not ok_eng:
         if actor.role != "super_admin" and quota_bytes:
             release(db, actor, quota_bytes)
@@ -663,7 +699,7 @@ def _create_xray_client(body: CreateClientIn, cfg: VpnConfig, req: Request, acto
                          c.expires_at.isoformat(), quota_gb, reality_info)
     return {"id": c.id, "username": c.username, "uri": account["links"][0],
             "expires_at": c.expires_at.isoformat(), "quota_bytes": c.quota_bytes, "used_bytes": 0,
-            "account": account, "engine": detail,
+            "account": account, "engine": detail, "endpoint": endpoint_note or None,
             "traffic_accounting": "real per-user measurement available via the Xray API (inbound 10085, email = username)"}
 
 

@@ -19,11 +19,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import User, Client, VpnConfig
+from ..models import User, Client, VpnConfig, BotAccessRequest, Assignment
+from datetime import datetime, timezone
 from .. import security
 from ..services.audit import audit
 from ..services.bot_service import (get_bot_settings, init_secret, verify_secret,
-                                    bot_admins, set_bot_admins, actor_for_tg, ACTIONS)
+                                    bot_admins, set_bot_admins, actor_for_tg, ACTIONS,
+                                    PRE_AUTH_ACTIONS, grant_bot_access, super_admin_tg_ids)
 from ..services.protocol_grants import allowed_protocols
 from ..services.quotas import remaining_bytes
 from ..services.systeminfo import tail_log
@@ -205,33 +207,58 @@ def bot_action(body: BotActionIn, req: Request, db: Session = Depends(get_db)):
     s = get_bot_settings(db)
     if not s.enabled:
         raise HTTPException(403, "Bot is disabled in the panel settings")
-    actor = actor_for_tg(db, body.tg_id)
-    if not actor:
-        raise HTTPException(403, "This Telegram account is not authorized — ask the super administrator")
     if body.action not in ACTIONS:
         raise HTTPException(400, f"Unknown action — allowed: {', '.join(ACTIONS)}")
     p = body.params or {}
     ip = req.client.host if req.client else ""
+
+    # §2.1 — access requests work BEFORE the telegram id is mapped to an account
+    if body.action in PRE_AUTH_ACTIONS:
+        return _access_request_action(body.action, body.tg_id, p, db, ip)
+
+    actor = actor_for_tg(db, body.tg_id)
+    if not actor:
+        # string detail (API compatibility): the bot detects "not authorized"
+        # and shows the request-access button flow instead of a raw error
+        raise HTTPException(403, "not authorized: this Telegram account cannot use the service — "
+                                 "ask for access from the bot")
 
     if body.action == "summary":
         n_clients = db.query(Client).count() if actor.role == "super_admin" \
             else db.query(Client).filter(Client.created_by == actor.id).count()
         return {"user": actor.username, "role": actor.role, "clients": n_clients,
                 "quota_remaining_bytes": remaining_bytes(actor),
-                "protocols": allowed_protocols(db, actor)}
+                "protocols": allowed_protocols(db, actor),
+                "permissions": _permissions(db, actor)}
     if body.action == "protocols":
         cfgs = _visible_configs(db, actor)
-        return {"configs": [{"id": c.id, "name": c.name} for c in cfgs],
+        return {"configs": [{"id": c.id, "name": c.name, "protocol": c.protocol,
+                             "transport": c.transport, "path": c.path, "ports": c.ports}
+                            for c in cfgs],
+                "protocols": sorted({c.protocol for c in cfgs}),
                 "creation_wired": [x for x in ["SSH", "UDP-Custom", "ZiVPN", "VLESS", "VMess", "Trojan"]
                                    if x in allowed_protocols(db, actor)]}
     if body.action == "clients":
+        from .clients import _effective_status
         q = db.query(Client)
         if actor.role != "super_admin":
             q = q.filter(Client.created_by == actor.id)
-        items = q.order_by(Client.created_at.desc()).limit(30).all()
-        return {"items": [{"username": c.username, "status": c.status,
-                           "expires_at": c.expires_at.isoformat() if c.expires_at else None,
-                           "quota_bytes": c.quota_bytes, "used_bytes": c.used_bytes} for c in items]}
+        proto = str(p.get("protocol") or "")
+        if proto:
+            ids = [c.id for c in db.query(VpnConfig).filter(VpnConfig.protocol == proto).all()]
+            q = q.filter(Client.config_id.in_(ids))
+        total = q.count()
+        page = max(1, int(p.get("page", 1) or 1))
+        per = min(max(1, int(p.get("per", 8) or 8)), 20)
+        items = q.order_by(Client.created_at.desc()).offset((page - 1) * per).limit(per).all()
+        out = []
+        for c in items:
+            cfg = db.query(VpnConfig).filter(VpnConfig.id == c.config_id).first()
+            out.append({"id": c.id, "username": c.username, "status": _effective_status(c),
+                        "protocol": cfg.protocol if cfg else "—", "config": cfg.name if cfg else "—",
+                        "expires_at": c.expires_at.isoformat() if c.expires_at else None,
+                        "quota_bytes": c.quota_bytes, "used_bytes": c.used_bytes})
+        return {"items": out, "total": total, "page": page, "per": per}
     if body.action == "users":
         from ..services.hierarchy import visible_user_ids
         ids = visible_user_ids(db, actor)
@@ -249,11 +276,92 @@ def bot_action(body: BotActionIn, req: Request, db: Session = Depends(get_db)):
                 "used_bytes_total": sum(c.used_bytes or 0 for c in items),
                 "quota_bytes_total": sum(c.quota_bytes or 0 for c in items)}
 
+    if body.action == "client_detail":
+        from .clients import _effective_status
+        uname = str(p.get("username", ""))
+        c = db.query(Client).filter((Client.id == uname) | (Client.username == uname)).first()
+        if not c:
+            raise HTTPException(404, f"Client '{uname}' not found")
+        if actor.role != "super_admin" and c.created_by != actor.id:
+            raise HTTPException(403, "Not in your branch")
+        cfg = db.query(VpnConfig).filter(VpnConfig.id == c.config_id).first()
+        return {"id": c.id, "username": c.username,
+                "protocol": cfg.protocol if cfg else None, "config": cfg.name if cfg else None,
+                "status": _effective_status(c),
+                "quota_bytes": c.quota_bytes or 0, "used_bytes": c.used_bytes or 0,
+                "remaining_bytes": max(0, (c.quota_bytes or 0) - (c.used_bytes or 0)),
+                "expires_at": c.expires_at.isoformat() if c.expires_at else None,
+                "created_at": c.created_at.isoformat() if c.created_at else None}
+
+    if body.action == "access_requests":
+        if actor.role != "super_admin":
+            raise HTTPException(403, "Super admin only")
+        rows = db.query(BotAccessRequest).filter(BotAccessRequest.status == "pending") \
+            .order_by(BotAccessRequest.created_at.asc()).all()
+        return {"items": [{"id": r.id, "tg_id": r.tg_id, "tg_username": r.tg_username,
+                           "message": r.message,
+                           "created_at": r.created_at.isoformat() if r.created_at else None}
+                          for r in rows]}
+
+    if body.action == "access_accounts":
+        if actor.role != "super_admin":
+            raise HTTPException(403, "Super admin only")
+        users = db.query(User).filter(User.role != "client", User.status == "active") \
+            .order_by(User.username).all()
+        return {"items": [{"id": u.id, "username": u.username, "role": u.role} for u in users]}
+
+    if body.action == "access_decide":
+        if actor.role != "super_admin":
+            raise HTTPException(403, "Super admin only")
+        rid = str(p.get("request_id", ""))
+        decision = str(p.get("decision", ""))
+        r = db.query(BotAccessRequest).filter(BotAccessRequest.id == rid).first()
+        if not r:
+            raise HTTPException(404, "Access request not found")
+        if r.status != "pending":
+            raise HTTPException(400, "This request was already handled")
+        if decision == "refuse":
+            r.status = "refused"
+        elif decision == "accept":
+            u = db.query(User).filter(User.id == str(p.get("user_id", ""))).first()
+            if not u or u.role == "client" or u.status != "active":
+                raise HTTPException(400, "Choose a valid active panel account for this user")
+            if not grant_bot_access(db, r.tg_id, u):
+                raise HTTPException(400, "Could not grant access to this account")
+            r.status = "accepted"
+        else:
+            raise HTTPException(400, "Decision must be accept or refuse")
+        r.handled_by = actor.id
+        r.handled_at = datetime.now(timezone.utc)
+        db.commit()
+        audit(db, actor.id, "bot.access_decide", "bot_access_request", r.id,
+              f'{{"tg_id":{r.tg_id},"decision":"{decision}"}}', ip)
+        return {"ok": True, "status": r.status, "tg_id": r.tg_id}
+
+    if body.action == "create_account":
+        # §2.2 — dynamic menus: account creation with the SAME role/quota/
+        # attribution rules as the panel (never a parallel bot-only logic)
+        from .users import CreateUserIn, create_user as create_user_route
+        try:
+            cin = CreateUserIn(username=str(p.get("username", "")),
+                               password=str(p.get("password", "")),
+                               role=str(p.get("role", "")),
+                               days=int(p.get("days", 30)),
+                               quota_gb=p.get("quota_gb"),
+                               can_create_sub=False,
+                               config_ids=p.get("config_ids"),
+                               node_ids=p.get("node_ids"))
+        except (TypeError, ValueError) as e:
+            raise HTTPException(400, f"Invalid parameters: {e}")
+        res = create_user_route(cin, _FakeReq(ip), actor, db)
+        audit(db, actor.id, "bot.account.create", "user", res.get("id", ""), "{}", ip)
+        return {"ok": True, "created": res}
+
     # ── mutations: reuse the EXACT route logic (same quotas/duplicates/engines)
     c = None
     if body.action in ("suspend_client", "resume_client", "delete_client", "renew_client", "quota_client"):
         uname = str(p.get("username", ""))
-        c = db.query(Client).filter(Client.username == uname).first()
+        c = db.query(Client).filter((Client.id == uname) | (Client.username == uname)).first()
         if not c:
             raise HTTPException(404, f"Client '{uname}' not found")
     if body.action == "create_client":
@@ -292,6 +400,50 @@ def bot_action(body: BotActionIn, req: Request, db: Session = Depends(get_db)):
         res = edit_quota(c.id, QuotaIn(quota_gb=int(p.get("quota_gb", 0))), _FakeReq(ip), actor, db)
         return {"ok": True, **res}
     raise HTTPException(400, "Unhandled action")
+
+
+def _permissions(db: Session, actor: User) -> dict:
+    """Real capabilities of the actor — the bot builds its buttons ONLY from
+    this (a reseller never sees super-admin buttons)."""
+    from ..services.hierarchy import can_create_role
+    roles = [r for r in ("admin", "reseller", "sub_reseller") if can_create_role(actor, r)]
+    cfgs = _visible_configs(db, actor)
+    protos = allowed_protocols(db, actor)
+    return {"role": actor.role, "can_create_sub": bool(actor.can_create_sub),
+            "creatable_roles": roles,
+            "can_manage_configs": actor.role == "super_admin",
+            "can_manage_nodes": actor.role == "super_admin",
+            "can_manage_bot": actor.role == "super_admin",
+            "can_view_users": actor.role != "client",
+            "can_create_clients": bool(cfgs) and bool(protos),
+            "config_count": len(cfgs), "protocols": protos}
+
+
+def _access_request_action(action: str, tg_id: int, p: dict, db: Session, ip: str):
+    """§2.1 — unauthorized Telegram users can ask for access (their own
+    message), and check the status of their request. No account needed."""
+    if action == "access_status":
+        r = db.query(BotAccessRequest).filter(BotAccessRequest.tg_id == int(tg_id)) \
+            .order_by(BotAccessRequest.created_at.desc()).first()
+        return {"status": r.status if r else "none"}
+    message = str(p.get("message", "")).strip()
+    if not message:
+        raise HTTPException(400, "Write a message for the administrator first")
+    if len(message) > 2000:
+        raise HTTPException(400, "Message too long (2000 characters max)")
+    existing = db.query(BotAccessRequest).filter(BotAccessRequest.tg_id == int(tg_id),
+                                                 BotAccessRequest.status == "pending").first()
+    if existing:
+        return {"ok": True, "status": "pending", "request_id": existing.id, "notify": [],
+                "note": "Your request is already pending — the administrator will review it"}
+    r = BotAccessRequest(tg_id=int(tg_id), tg_username=str(p.get("username", ""))[:128],
+                         message=message)
+    db.add(r)
+    db.commit()
+    audit(db, None, "bot.access_request", "bot_access_request", r.id,
+          f'{{"tg_id":{int(tg_id)}}}', ip)
+    return {"ok": True, "status": "pending", "request_id": r.id,
+            "notify": super_admin_tg_ids(db)}
 
 
 def _visible_configs(db: Session, actor: User):
