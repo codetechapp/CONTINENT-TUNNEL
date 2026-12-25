@@ -546,27 +546,52 @@ RestartSec=5
 WantedBy=multi-user.target
 UNIT
   systemctl daemon-reload
-  /opt/ct-venv/bin/pip install -q pyTelegramBotAPI >/dev/null 2>&1 \
+  /opt/ct-venv/bin/pip install -q "pyTelegramBotAPI==4.28.0" >/dev/null 2>&1 \
     && log "Telegram bot library installed (configure the bot from the panel/terminal)" \
     || log "WARN: pyTelegramBotAPI install failed — the bot will not start until 'pip install pyTelegramBotAPI' succeeds"
   systemctl restart continent-backend || fail "backend restart failed after terminal setup"
+  # Type=simple: 'systemctl restart' returns BEFORE uvicorn is listening again
+  # (~2-3s of imports) — wait until it really answers, same race as fixed in M7.
+  READY=0
+  for i in $(seq 1 60); do
+    if curl -fsS --max-time 2 http://127.0.0.1:8000/health >/dev/null 2>&1; then READY=1; break; fi
+    sleep 1
+  done
+  [ "$READY" = "1" ] || fail "backend did not come back after restart — run: journalctl -u continent-backend -n 50"
   milestone m8b_terminal
 fi
 
 # ── M9: Verify ────────────────────────────────────────────────
 log "Final verification"
-systemctl is-active continent-backend >/dev/null || fail "backend not running"
-systemctl is-active dropbear >/dev/null || fail "dropbear not running"
-systemctl is-active ws-dropbear >/dev/null || fail "ws-dropbear not running"
-systemctl is-active xray >/dev/null || fail "xray not running"
-nginx -t >/dev/null 2>&1 || fail "nginx config invalid"
+# Automatic diagnostics on failure — the user should NEVER have to guess a
+# command: if the backend is unhealthy we print the journal right here.
+ct_backend_unhealthy() {
+  echo "  ---- systemctl status continent-backend ----"
+  systemctl status continent-backend --no-pager -l 2>&1 | tail -15 || true
+  echo "  ---- journal (last 30 lines) ----"
+  journalctl -u continent-backend -n 30 --no-pager 2>&1 || true
+  fail "$1"
+}
+# Wait until the backend REALLY answers (never a bare one-shot curl: on the
+# owner VPS 2026-12-25 the final check fired while uvicorn was restarting →
+# 'Connection refused' on a perfectly healthy system).
+READY=0
+for i in $(seq 1 60); do
+  if curl -fsS --max-time 2 http://127.0.0.1:8000/health >/dev/null 2>&1; then READY=1; break; fi
+  sleep 1
+done
+[ "$READY" = "1" ] || ct_backend_unhealthy "backend not answering on 127.0.0.1:8000 (diagnostics above)"
+systemctl is-active continent-backend >/dev/null || ct_backend_unhealthy "backend service not active (diagnostics above)"
+systemctl is-active dropbear >/dev/null || fail "dropbear not running — run: journalctl -u dropbear -n 30"
+systemctl is-active ws-dropbear >/dev/null || fail "ws-dropbear not running — run: journalctl -u ws-dropbear -n 30"
+systemctl is-active xray >/dev/null || fail "xray not running — run: journalctl -u xray -n 30"
+nginx -t >/dev/null 2>&1 || fail "nginx config invalid — run: nginx -t"
 DOMAIN=$(cat "$STATE_DIR/domain")
 # certbot produces either one server block (80+443 together) or two — nginx_wire
 # wires every SERVING block, so 1 location /ssh per serving block is correct (1 or 2).
 SSH_LOCS=$(grep -c "location /ssh" /etc/nginx/sites-available/ct-panel 2>/dev/null || echo 0)
 [ "$SSH_LOCS" -ge 1 ] || fail "nginx /ssh missing (found $SSH_LOCS) — SSH Payload/WS would NOT work"
 ss -ltn 2>/dev/null | grep -q ":443 " || fail "nothing listening on 443 (TLS panel + SSH WSS would NOT work)"
-curl -fsS http://127.0.0.1:8000/health >/dev/null || fail "backend health check failed"
 curl -fsSk "https://$DOMAIN/health" >/dev/null 2>&1 && log "HTTPS panel OK: https://$DOMAIN/" || log "WARN: https://$DOMAIN/health not reachable yet (check DNS/proxy)"
 
 # ── Milestone 6b: VLESS Reality on 443 (owner-validated chantier) ────────────
@@ -576,6 +601,13 @@ if ! python3 "$PKG_DIR/installer/xray_reality_setup.py" "$DOMAIN"; then
 fi
 log "VLESS Reality active on 443 — panel HTTPS and WS/gRPC paths preserved through the fallback"
 milestone m9_done
+
+# last belt-and-braces: everything must STILL answer right before the success banner
+sleep 2
+curl -fsS --max-time 5 http://127.0.0.1:8000/health >/dev/null 2>&1 \
+  || ct_backend_unhealthy "backend stopped answering at the very end (diagnostics above)"
+curl -fsSk --max-time 5 "https://$DOMAIN/health" >/dev/null 2>&1 \
+  || log "WARN: https://$DOMAIN/health did not answer once — check DNS/proxy, panel may still be fine"
 
 # ── M10: required reboot, prepared and verified (§13) ────────────────────────
 touch "$STATE_DIR/install-complete" "$STATE_DIR/pending-reboot"
