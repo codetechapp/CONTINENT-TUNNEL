@@ -18,7 +18,7 @@ def check_username(v: str) -> str:
 
 # VPN client usernames (the VPN credential itself, NOT a panel account):
 # plain identifiers like the original script — no @ required.
-VPN_USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{2,31}$")
+VPN_USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-@]{2,127}$")
 # SSH usernames become REAL system users — Ubuntu useradd NAME_REGEX compatible.
 SYSTEM_USERNAME_RE = re.compile(r"^[a-z][a-z0-9_.\-]{2,31}$")
 
@@ -31,7 +31,7 @@ def check_vpn_username(v: str, system: bool = False) -> str:
             raise ValidationError("SSH username: 3-32 chars, lowercase letters/digits/._- and must start with a letter (Linux system user)")
         return v
     if not VPN_USERNAME_RE.match(v):
-        raise ValidationError("Username: 3-32 chars (letters, digits, ._-), must start with a letter or digit")
+        raise ValidationError("Username: 3-128 chars (letters, digits, ._-@), must start with a letter or digit")
     return v
 
 def check_ssh_password(v: str) -> str:

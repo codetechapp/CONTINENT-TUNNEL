@@ -9,6 +9,8 @@ from ..services.durations import check_create_duration, check_renewal
 from ..services.quotas import allocate, release
 from ..services.protocols import (generate_credentials, build_client_uri, validate_config, connection_info,
                                    validate_client_fields, ssh_connection_card)
+from ..services import xray_accounts
+import uuid as _uuid
 from ..services import engines
 from ..services.audit import audit
 from ..config import get_settings
@@ -27,6 +29,8 @@ class CreateClientIn(BaseModel):
     # credentials the protocol needs — never a universal form.
     password: str | None = Field(default=None, max_length=128)
     connection_type: str | None = Field(default=None, max_length=16)
+    security: str | None = Field(default=None, max_length=16)
+    sni: str | None = Field(default=None, max_length=255)
     # transport/path are accepted ONLY to be REFUSED explicitly for protocols
     # that must not have them (owner requirement: no misplaced fields, ever).
     transport: str | None = Field(default=None, max_length=32)
@@ -71,6 +75,12 @@ def create_client(body: CreateClientIn, req: Request, actor: User = Depends(curr
 
     if cfg.protocol == "SSH":
         return _create_ssh_client(body, cfg, req, actor, db)
+    if cfg.protocol == "UDP-Custom":
+        return _create_udp_custom_client(body, cfg, req, actor, db)
+    if cfg.protocol == "ZiVPN":
+        return _create_zivpn_client(body, cfg, req, actor, db)
+    if cfg.protocol in ("VLESS", "VMess", "Trojan"):
+        return _create_xray_client(body, cfg, req, actor, db)
 
     try:
         username = check_username(body.username)
@@ -230,14 +240,58 @@ def _ssh_engine_user(c: Client, cfg) -> str | None:
             return None
     return c.username
 
-def _engine_action(c: Client, db: Session, action, *args):
-    """Run a real engine action for SSH clients; report honestly, never fake success."""
-    cfg = db.query(VpnConfig).filter(VpnConfig.id == c.config_id).first()
-    user = _ssh_engine_user(c, cfg)
-    if not user:
+def _client_secret(c: Client) -> str | None:
+    if not c.cred_password_enc:
         return None
-    ok_eng, detail = action(user, *args)
-    return detail if ok_eng else f"engine_warning: {detail}"
+    try:
+        return security.decrypt(c.cred_password_enc)
+    except ValueError:
+        return None
+
+
+def _engine_action(c: Client, db: Session, action, *args):
+    """Run a real engine action, dispatched by protocol (owner-validated logic).
+    Honest reporting, never fake success. action ∈ engines.{suspend,resume,delete}_ssh_user
+    plus 'xray_suspend'/'xray_resume'/'xray_delete' handled here."""
+    cfg = db.query(VpnConfig).filter(VpnConfig.id == c.config_id).first()
+    if not cfg:
+        return None
+    proto = cfg.protocol
+    # SSH and UDP-Custom share the real system-account engine
+    if engines.is_ssh_engine(cfg) or proto == "UDP-Custom":
+        user = _ssh_engine_user(c, cfg) or (c.username if proto == "UDP-Custom" else None)
+        if not user:
+            return None
+        ok_eng, detail = action(user, *args)
+        return detail if ok_eng else f"engine_warning: {detail}"
+    # ZiVPN: password IS the auth key — real engine edit + service restart
+    if proto == "ZiVPN":
+        pw = _client_secret(c)
+        if not pw:
+            return None
+        if action is engines.delete_ssh_user:
+            ok_eng, detail = engines.delete_zivpn_user(c.username, pw)
+        elif action is engines.suspend_ssh_user:
+            ok_eng, detail = engines.suspend_zivpn_user(c.username, pw)
+        else:
+            ok_eng, detail = engines.resume_zivpn_user(c.username, pw)
+        return detail if ok_eng else f"engine_warning: {detail}"
+    # VLESS / VMess / Trojan: real removal / re-addition in the Xray config
+    if proto in ("VLESS", "VMess", "Trojan"):
+        if action is engines.suspend_ssh_user or action is engines.delete_ssh_user:
+            ok_eng, detail = xray_accounts.remove_client(c.username)
+            return detail if ok_eng else f"engine_warning: {detail}"
+        # resume → re-add with the stored secret and transport
+        secret = _client_secret(c) or c.cred_uuid
+        if not secret:
+            return "engine_warning: no stored secret — cannot re-add to engine"
+        if (getattr(c, "connection_type", None) == "reality"):
+            ok_eng, detail = xray_accounts.add_reality_client(c.username, secret)
+        else:
+            tr = cfg.transport if cfg.transport in ("ws", "grpc", "xhttp") else "ws"
+            ok_eng, detail = xray_accounts.add_client(proto, tr, c.username, secret)
+        return detail if ok_eng else f"engine_warning: {detail}"
+    return None
 
 @router.get("/{client_id}")
 def get_client(client_id: str, actor: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -359,3 +413,224 @@ def renew(client_id: str, days: int, req: Request, actor: User = Depends(current
     if eng is not None:
         out["engine"] = eng
     return out
+
+
+def _validated_common(body: CreateClientIn, actor: User, db: Session, username: str, protocol: str):
+    """Shared checks for the validated flows: duration, quota, panel duplicate."""
+    try:
+        check_days(body.days)
+        quota_gb = check_gb(body.quota_gb) or 0
+    except ValidationError as e:
+        raise HTTPException(400, str(e))
+    if db.query(Client).filter(Client.username == username).first():
+        raise HTTPException(400, f"Username '{username}' already exists in the panel — choose another one")
+    ok, err = check_create_duration(actor.role, body.days)
+    if not ok:
+        raise HTTPException(400, err)
+    return quota_gb
+
+
+def _allocate_or_400(db: Session, actor: User, quota_bytes: int):
+    if actor.role != "super_admin":
+        ok2, err2 = allocate(db, actor, quota_bytes)
+        if not ok2:
+            raise HTTPException(400, err2)
+
+
+def _store_client(db: Session, actor: User, cfg: VpnConfig, username: str, password: str | None,
+                  quota_bytes: int, days: int, connection_type: str | None = None):
+    c = Client(username=username, config_id=cfg.id, created_by=actor.id,
+               cred_password_enc=security.encrypt(password) if password else None,
+               cred_username_enc=None, connection_type=connection_type,
+               quota_bytes=quota_bytes,
+               expires_at=datetime.now(timezone.utc) + timedelta(days=days))
+    try:
+        db.add(c)
+        db.commit()
+        return c
+    except Exception:
+        db.rollback()
+        return None
+
+
+def _create_udp_custom_client(body: CreateClientIn, cfg: VpnConfig, req: Request, actor: User, db: Session):
+    """UDP-Custom — validated: same identifiers as SSH (real system account),
+    UDP range 1-65535 (5667 excluded when ZiVPN installed), traffic honestly
+    documented as not measurable per user in this engine version."""
+    fields, err = validate_client_fields("UDP-Custom", {
+        "username": body.username, "password": body.password,
+        "transport": body.transport, "path": body.path})
+    if err:
+        raise HTTPException(400, err)
+    username, password = fields["username"], fields["password"]
+    quota_gb = _validated_common(body, actor, db, username, "UDP-Custom")
+    if engines.ssh_system_user_exists(username):
+        raise HTTPException(400, f"Username '{username}' already exists on this VPS (system user) — choose another one")
+    quota_bytes = quota_gb * 1024**3
+    _allocate_or_400(db, actor, quota_bytes)
+    ok_eng, detail = engines.provision_ssh_user(username, password, body.days)
+    if not ok_eng:
+        if actor.role != "super_admin" and quota_bytes:
+            release(db, actor, quota_bytes)
+        raise HTTPException(400, f"UDP-Custom account engine: {detail} — client NOT created, quota released")
+    svc_ok, svc_detail = engines.udp_custom_service_status()
+    c = _store_client(db, actor, cfg, username, password, quota_bytes, body.days)
+    if not c:
+        engines.delete_ssh_user(username)
+        if actor.role != "super_admin" and quota_bytes:
+            release(db, actor, quota_bytes)
+        raise HTTPException(500, "Database error — client NOT created, system user rolled back, quota released")
+    audit(db, actor.id, "client.create", "client", c.id,
+          f'{{"username":"{username}","protocol":"UDP-Custom","quota_gb":{quota_gb}}}',
+          req.client.host if req.client else "")
+    domain = get_settings().panel_domain or "panel.local"
+    conn = f"{domain}:1-65535@{username}:{password}"
+    return {"id": c.id, "username": c.username,
+            "uri": f"udp-custom://{domain}:1-65535?user={username}&pass={password}#CT",
+            "expires_at": c.expires_at.isoformat(), "quota_bytes": c.quota_bytes, "used_bytes": 0,
+            "account": {"protocol": "UDP-Custom", "username": username, "password": password,
+                        "connection": conn, "port_range": "1-65535 (UDP 5667 excluded when ZiVPN is installed)",
+                        "expires": c.expires_at.isoformat(), "quota_gb": quota_gb},
+            "engine": detail, "service": svc_detail,
+            "traffic_accounting": "engine limitation: no reliable per-user measurement in this udp-custom version — global kernel counters only, nothing simulated (documented)"}
+
+
+def _create_zivpn_client(body: CreateClientIn, cfg: VpnConfig, req: Request, actor: User, db: Session):
+    """ZiVPN — validated: username + GLOBALLY unique password (it IS the engine
+    auth key), port UDP 5667, real provisioning in /etc/zivpn + service restart."""
+    fields, err = validate_client_fields("ZiVPN", {
+        "username": body.username, "password": body.password,
+        "transport": body.transport, "path": body.path})
+    if err:
+        raise HTTPException(400, err)
+    username, password = fields["username"], fields["password"]
+    quota_gb = _validated_common(body, actor, db, username, "ZiVPN")
+    # centralized global password uniqueness: panel first, then the real engine config
+    for other in db.query(Client).filter(Client.id != "").all():
+        ocfg = db.query(VpnConfig).filter(VpnConfig.id == other.config_id).first()
+        if ocfg and ocfg.protocol == "ZiVPN" and other.cred_password_enc:
+            try:
+                if security.decrypt(other.cred_password_enc) == password:
+                    raise HTTPException(400, "This password is already used by another ZiVPN client — it must be unique (auth key)")
+            except ValueError:
+                continue
+    if engines.zivpn_password_in_use(password):
+        raise HTTPException(400, "This password is already used in the ZiVPN engine — it must be unique (auth key)")
+    quota_bytes = quota_gb * 1024**3
+    _allocate_or_400(db, actor, quota_bytes)
+    ok_eng, detail = engines.provision_zivpn_user(username, password, body.days)
+    if not ok_eng:
+        if actor.role != "super_admin" and quota_bytes:
+            release(db, actor, quota_bytes)
+        raise HTTPException(400, f"ZiVPN engine: {detail} — client NOT created, quota released")
+    c = _store_client(db, actor, cfg, username, password, quota_bytes, body.days)
+    if not c:
+        engines.delete_zivpn_user(username, password)
+        if actor.role != "super_admin" and quota_bytes:
+            release(db, actor, quota_bytes)
+        raise HTTPException(500, "Database error — client NOT created, engine rolled back, quota released")
+    audit(db, actor.id, "client.create", "client", c.id,
+          f'{{"username":"{username}","protocol":"ZiVPN","quota_gb":{quota_gb}}}',
+          req.client.host if req.client else "")
+    domain = get_settings().panel_domain or "panel.local"
+    return {"id": c.id, "username": c.username,
+            "uri": f"zivpn://{domain}:5667?user={username}&pass={password}#CT",
+            "expires_at": c.expires_at.isoformat(), "quota_bytes": c.quota_bytes, "used_bytes": 0,
+            "account": {"protocol": "ZiVPN", "host": domain, "port_udp": 5667,
+                        "username": username, "password": password,
+                        "expires": c.expires_at.isoformat(), "quota_gb": quota_gb},
+            "engine": detail,
+            "traffic_accounting": "engine limitation: no reliable per-user measurement in this zivpn version — global kernel counters only, nothing simulated (documented)"}
+
+
+def _create_xray_client(body: CreateClientIn, cfg: VpnConfig, req: Request, actor: User, db: Session):
+    """VLESS / VMess / Trojan — validated: only REALLY wired transports, UUID
+    generated (VLESS/VMess) or password (Trojan), real account added to the
+    engine config with backup + validation + controlled restart, importable
+    links like the original script, Reality offered only when really configured."""
+    reality_ok, reality_info = xray_accounts.reality_available()
+    fields, err = validate_client_fields(cfg.protocol, {
+        "username": body.username, "password": body.password,
+        "transport": body.transport, "path": body.path,
+        "security": body.security, "sni": body.sni,
+        "_reality_available": reality_ok,
+    })
+    if err:
+        raise HTTPException(400, err)
+    username, transport = fields["username"], fields["transport"]
+    quota_gb = _validated_common(body, actor, db, username, cfg.protocol)
+    if cfg.protocol == "Trojan":
+        secret = fields.get("password") or _uuid.uuid4().hex  # chosen or generated, per validated logic
+    else:
+        secret = str(_uuid.uuid4())  # UUID auto-generated — never typed
+    quota_bytes = quota_gb * 1024**3
+    _allocate_or_400(db, actor, quota_bytes)
+    if transport == "reality":
+        ok_eng, detail = xray_accounts.add_reality_client(username, secret)
+    else:
+        ok_eng, detail = xray_accounts.add_client(cfg.protocol, transport, username, secret)
+    if not ok_eng:
+        if actor.role != "super_admin" and quota_bytes:
+            release(db, actor, quota_bytes)
+        raise HTTPException(400, f"Xray engine: {detail} — client NOT created, quota released")
+    ctype = transport if transport == "reality" else None
+    c = _store_client(db, actor, cfg, username, secret, quota_bytes, body.days, connection_type=ctype)
+    if c and cfg.protocol in ("VLESS", "VMess"):
+        c.cred_uuid = secret          # UUID stored as uuid (Trojan keeps a password)
+        c.cred_password_enc = None
+        db.commit()
+    if not c:
+        xray_accounts.remove_client(username)
+        if actor.role != "super_admin" and quota_bytes:
+            release(db, actor, quota_bytes)
+        raise HTTPException(500, "Database error — client NOT created, engine rolled back, quota released")
+    audit(db, actor.id, "client.create", "client", c.id,
+          f'{{"username":"{username}","protocol":"{cfg.protocol}","transport":"{transport}","quota_gb":{quota_gb}}}',
+          req.client.host if req.client else "")
+    domain = get_settings().panel_domain or "panel.local"
+    account = _xray_card(cfg.protocol, transport, domain, username, secret, fields,
+                         c.expires_at.isoformat(), quota_gb, reality_info)
+    return {"id": c.id, "username": c.username, "uri": account["links"][0],
+            "expires_at": c.expires_at.isoformat(), "quota_bytes": c.quota_bytes, "used_bytes": 0,
+            "account": account, "engine": detail,
+            "traffic_accounting": "real per-user measurement available via the Xray API (inbound 10085, email = username)"}
+
+
+def _xray_card(protocol, transport, domain, username, secret, fields, expires, quota_gb, reality_info):
+    """Importable links exactly like the original script (ws TLS 443 / NTLS 80 /
+    gRPC 443 / xhttp 443 / reality 443) — nothing invented."""
+    links = []
+    path = fields.get("path")
+    sni = fields.get("sni") or domain
+    if transport == "reality" and reality_info:
+        pbk = reality_info.get("public_key") or ""
+        sid = reality_info.get("short_id") or ""
+        links.append(f"vless://{secret}@{domain}:{reality_info['port']}?type=tcp&security=reality"
+                     f"&sni={reality_info.get('sni') or domain}&fp={reality_info.get('fingerprint','chrome')}"
+                     f"&pbk={pbk}&sid={sid}&flow=xtls-rprx-vision#{username}")
+    elif transport == "ws":
+        p = path or {"VLESS": "/vless", "VMess": "/vmess", "Trojan": "/trws"}[protocol]
+        if fields.get("security") == "tls":
+            links.append(_xray_link(protocol, domain, 443, secret, "ws", p, "tls", sni, username))
+        else:
+            links.append(_xray_link(protocol, domain, 80, secret, "ws", p, "none", sni, username))
+    elif transport == "grpc":
+        svc = f"{protocol.lower()}-grpc"
+        links.append(_xray_link(protocol, domain, 443, secret, "grpc", svc, "tls", sni, username))
+    elif transport == "xhttp":
+        links.append(_xray_link(protocol, domain, 443, secret, "xhttp", path or "/xhttp", "tls", sni, username))
+    return {"protocol": protocol, "username": username,
+            ("uuid" if protocol != "Trojan" else "password"): secret,
+            "transport": transport, "sni": sni, "path": path,
+            "links": links, "expires": expires, "quota_gb": quota_gb}
+
+
+def _xray_link(protocol, domain, port, secret, net, path, security, sni, tag):
+    import base64, json as _j
+    if protocol == "VLESS":
+        return f"vless://{secret}@{domain}:{port}?type={net}&security={security}&sni={sni}&path={path}#{tag}"
+    if protocol == "VMess":
+        obj = {"v": "2", "ps": tag, "add": domain, "port": str(port), "id": secret, "aid": "0",
+               "net": net, "path": path, "tls": security, "sni": sni}
+        return "vmess://" + base64.b64encode(_j.dumps(obj).encode()).decode()
+    return f"trojan://{secret}@{domain}:{port}?type={net}&security={security}&sni={sni}&path={path}#{tag}"

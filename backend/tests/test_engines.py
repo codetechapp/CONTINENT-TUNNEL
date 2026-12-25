@@ -3,6 +3,18 @@
 import app.services.engines as engines_mod
 from app.services import engines
 
+import pytest as _pytest
+import app.routes.clients as _clients_mod
+
+@_pytest.fixture(autouse=True)
+def _xray_engine_mocked(monkeypatch):
+    """These tests exercise lifecycle/quota/audit, not the engine boundary —
+    the Xray engine itself is tested for REAL in test_xray_validated.py."""
+    monkeypatch.setattr(_clients_mod.xray_accounts, "add_client", lambda *a, **k: (True, "xray engine (mocked): account added"))
+    monkeypatch.setattr(_clients_mod.xray_accounts, "remove_client", lambda *a, **k: (True, "xray engine (mocked): removed"))
+    monkeypatch.setattr(_clients_mod.xray_accounts, "reality_available", lambda *a, **k: (False, None))
+
+
 
 def _fake_root(monkey_calls):
     """Stateful fake: useradd makes the user exist, userdel removes it — real lifecycle."""
@@ -92,9 +104,11 @@ def test_vless_client_never_touches_system_users(client, monkeypatch):
     h = login(client)
     cfg_id = client.get("/api/configs/", headers=h).json()[0]["id"]  # VLESS seed config
     r = client.post("/api/clients/", headers=h,
-                    json={"username": "vlessn@ct", "config_id": cfg_id, "days": 30, "quota_gb": 5})
-    assert r.status_code == 200
-    assert "engine" not in r.json()  # xray protocols are not system users
+                    json={"username": "vlessn@ct", "config_id": cfg_id, "days": 30, "quota_gb": 5,
+                          "transport": "ws"})
+    assert r.status_code == 200, r.text
+    assert not any(c[0][:1] == ("useradd",) for c in calls), "xray protocols never touch system users"
+    assert "xray" in r.json()["engine"]
     assert not any(c[0][:1] in (("useradd",), ("userdel",)) for c in calls)
 
 

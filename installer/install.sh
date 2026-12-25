@@ -456,6 +456,13 @@ SSH_LOCS=$(grep -c "location /ssh" /etc/nginx/sites-available/ct-panel 2>/dev/nu
 ss -ltn 2>/dev/null | grep -q ":443 " || fail "nothing listening on 443 (TLS panel + SSH WSS would NOT work)"
 curl -fsS http://127.0.0.1:8000/health >/dev/null || fail "backend health check failed"
 curl -fsSk "https://$DOMAIN/health" >/dev/null 2>&1 && log "HTTPS panel OK: https://$DOMAIN/" || log "WARN: https://$DOMAIN/health not reachable yet (check DNS/proxy)"
+
+# ── Milestone 6b: VLESS Reality on 443 (owner-validated chantier) ────────────
+log "Milestone 6b/9: VLESS Reality on 443 — Xray inbound + internal nginx fallback…"
+if ! python3 "$PKG_DIR/installer/xray_reality_setup.py" "$DOMAIN"; then
+  fail "Reality setup failed — engine/nginx configs restored from backup (see message above)"
+fi
+log "VLESS Reality active on 443 — panel HTTPS and WS/gRPC paths preserved through the fallback"
 milestone m9_done
 echo
 echo "Installation complete."
