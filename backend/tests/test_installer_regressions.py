@@ -143,3 +143,49 @@ def test_from_zero_reinstall_guards_present():
     assert "too many failed attempts" in src
     # M7 self-heals an existing role password (previous install leftovers)
     assert "ALTER ROLE continent WITH LOGIN PASSWORD" in src
+
+
+# ── Real-VPS incident regressions (owner install, 2026-12-25) ────────────────
+# The owner asked: "no error, no permission denied during install". These
+# tests pin the exact fixes so they can never silently regress.
+
+def _read(path):
+    import os
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return open(os.path.join(repo, path)).read()
+
+
+def test_no_postgres_permission_denied_noise():
+    """'could not change directory ... Permission denied' — every postgres call
+    must cd / first (postgres user cannot traverse /root)."""
+    for f in ("installer/install.sh", "installer/uninstall.sh"):
+        src = _read(f)
+        for line in src.splitlines():
+            if "sudo -u postgres" in line and not line.strip().startswith("#"):
+                assert "cd / &&" in line, f"{f}: postgres call without cd / → {line.strip()[:80]}"
+
+
+def test_domain_prompt_sanitized_and_looped():
+    """Arrow keys typed at the domain prompt killed the whole install with
+    'Domain required' — input must be sanitized and the prompt must re-ask."""
+    src = _read("installer/install.sh")
+    assert "ct_clean_input" in src
+    assert "while :; do\n    read -rp \"Domain for the panel" in src
+    assert "fail \"Domain required\"" not in src, "a bad input must re-ask, never kill the install"
+
+
+def test_backend_readiness_is_polled_not_slept():
+    """'backend started but login failed' on a healthy system — a fixed sleep 2
+    raced uvicorn's startup; the installer must poll /health then retry login."""
+    src = _read("installer/install.sh")
+    assert "for i in $(seq 1 60)" in src and "/health" in src
+    assert "sleep 2\n  LOGIN=" not in src, "no fixed sleep before the login test"
+    assert "Server answer was:" in src, "a real failure must show the actual server answer"
+
+
+def test_bcrypt_pinned_no_passlib_trapped_error():
+    """passlib 1.7.4 prints '(trapped) error reading bcrypt version' with
+    bcrypt >= 4.1 — seen on the owner VPS. Pinned to 4.0.1."""
+    req = _read("backend/requirements.txt")
+    assert "bcrypt==4.0.1" in req
+    assert "bcrypt==4.2.0" not in req

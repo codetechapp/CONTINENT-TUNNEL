@@ -45,7 +45,7 @@ if [ "${BK:-Y}" != "n" ] && [ "${BK:-Y}" != "N" ]; then
   if [ -n "$PG_PASS" ]; then
     PGPASSWORD="$PG_PASS" pg_dump -h localhost -U continent continent \
       > "/root/ct-backups/continent-$(date +%Y%m%d-%H%M%S).sql" 2>/dev/null \
-      || sudo -u postgres pg_dump continent > "/root/ct-backups/continent-$(date +%Y%m%d-%H%M%S).sql" 2>/dev/null \
+      || (cd / && sudo -u postgres pg_dump continent) > "/root/ct-backups/continent-$(date +%Y%m%d-%H%M%S).sql" 2>/dev/null \
       && ok "database backup → /root/ct-backups/" || log "WARN: database backup failed (continuing)"
   fi
 fi
@@ -77,10 +77,10 @@ rm -f /etc/profile.d/ct_usage_banner.sh
 ok "/opt/continent-tunnel + venv + banner removed"
 
 log "Removing the CT database…"
-if sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='continent'" 2>/dev/null | grep -q 1; then
-  sudo -u postgres psql -c "DROP DATABASE continent;" 2>/dev/null && ok "database 'continent' dropped" || log "WARN: could not drop the database"
-  sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='continent'" 2>/dev/null | grep -q 1 && \
-    sudo -u postgres psql -c "DROP ROLE continent;" 2>/dev/null && ok "role 'continent' dropped"
+if (cd / && sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='continent'") 2>/dev/null | grep -q 1; then
+  (cd / && sudo -u postgres psql -c "DROP DATABASE continent;") 2>/dev/null && ok "database 'continent' dropped" || log "WARN: could not drop the database"
+  (cd / && sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='continent'") 2>/dev/null | grep -q 1 && \
+    (cd / && sudo -u postgres psql -c "DROP ROLE continent;") 2>/dev/null && ok "role 'continent' dropped"
 fi
 
 if [ "$INSTALLED_BY_CT" = "1" ]; then
