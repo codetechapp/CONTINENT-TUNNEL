@@ -40,7 +40,7 @@ def test_grpc_client_does_not_inherit_ws_configuration_path(client, monkeypatch)
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("gRPC must not provision a ws PATH")))
     r = client.post("/api/clients/", headers=h, json={
         "username": "grpc@ct", "config_id": cid, "days": 30,
-        "quota_gb": 1, "transport": "grpc",
+        "quota_gb": 1,
     })
     assert r.status_code == 200, r.text
     assert calls.get("path") is None

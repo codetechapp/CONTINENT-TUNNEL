@@ -721,11 +721,11 @@ def _create_xray_client(body: CreateClientIn, cfg: VpnConfig, req: Request, acto
     # transports that actually use one. gRPC/Reality have no PATH and must not
     # receive the configuration's ws/xhttp value. The request guard above
     # rejects any different value, so there is no client override.
-    requested_transport = body.transport or "ws"
+    requested_transport = body.transport or cfg.transport or "ws"
     effective_path = cfg.path if requested_transport in ("ws", "xhttp", "httpupgrade") else None
     fields, err = validate_client_fields(cfg.protocol, {
         "username": body.username, "password": body.password,
-        "transport": body.transport, "path": effective_path,
+        "transport": requested_transport, "path": effective_path,
         "security": body.security, "sni": body.sni,
         "_reality_available": reality_ok,
     })

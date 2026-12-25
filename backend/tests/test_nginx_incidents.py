@@ -3,6 +3,7 @@
 These tests use fake binaries/subprocess results: nginx is not installed in the
 development sandbox, so no real nginx or VPS test is claimed here.
 """
+import json
 import os
 import shutil
 from types import SimpleNamespace
@@ -80,6 +81,33 @@ def test_nginx_failure_is_sanitized_and_logged(tmp_path, monkeypatch, caplog):
     assert "incident CT-" in note
     assert "/etc/nginx" not in note and "map" not in note
     assert "INCIDENT" in caplog.text and "/etc/nginx" in caplog.text
+
+
+def test_missing_nginx_is_deferred_not_success(tmp_path, monkeypatch):
+    site, enabled = _linked_site(tmp_path)
+    monkeypatch.setattr(endpoints.shutil, "which", lambda _name: None)
+    ok, note = endpoints._reload_nginx(str(site), [str(enabled)])
+    assert not ok
+    assert note.startswith("deferred:")
+
+
+def test_ensure_endpoint_propagates_nginx_deferral(tmp_path, monkeypatch):
+    xpath = tmp_path / "config.json"
+    xpath.write_text(json.dumps({
+        "inbounds": [{
+            "protocol": "vless", "port": 18080,
+            "streamSettings": {"network": "ws", "wsSettings": {"path": "/test"}},
+        }],
+    }))
+    monkeypatch.setattr(endpoints.xray_accounts, "XRAY_CONFIG", str(xpath))
+    monkeypatch.setattr(endpoints, "_wire_nginx",
+                        lambda *args: (False, "deferred: nginx unavailable"))
+    ok, note, port, deferred = endpoints.ensure_endpoint(
+        "vless", "ws", "/test", restart=False)
+    assert not ok
+    assert port == 18080
+    assert deferred
+    assert "nginx wiring failed: deferred:" in note
 
 
 def test_existing_incident_reference_is_propagated():

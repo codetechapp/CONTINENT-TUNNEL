@@ -123,7 +123,7 @@ def _reload_nginx(nginx_path: str, enabled_dirs=None) -> tuple:
     note with that reference — never raw technical output.
     """
     if not shutil.which("nginx"):
-        return True, "nginx binary not present here — config written, reload required on the VPS"
+        return False, "deferred: nginx binary not present on this host; config written but not validated or reloaded"
     args, mode, tmp = _nginx_test_args(nginx_path, enabled_dirs)
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=20)
@@ -141,8 +141,8 @@ def _reload_nginx(nginx_path: str, enabled_dirs=None) -> tuple:
                   (r.stderr or r.stdout)[-2000:])
         return False, f"nginx configuration check failed (incident {inc})"
     if mode == "wrapper":
-        return True, ("nginx syntax valid for the edited file (standalone check); "
-                      "link it into sites-enabled and reload nginx on the VPS")
+        return False, ("deferred: nginx syntax is valid for the edited file, but the site is not "
+                       "enabled in sites-enabled/conf.d; link it and reload nginx on the VPS")
     if shutil.which("systemctl"):
         try:
             r = subprocess.run(["systemctl", "reload", "nginx"], capture_output=True, text=True, timeout=20)
@@ -155,7 +155,7 @@ def _reload_nginx(nginx_path: str, enabled_dirs=None) -> tuple:
             inc = _incident()
             log.error("INCIDENT %s nginx reload unavailable exc=%r", inc, e)
             return False, f"nginx reload unavailable (incident {inc})"
-    return True, "nginx configuration valid (reload not available on this host)"
+    return False, "deferred: nginx configuration is valid but systemctl is unavailable; reload required on the VPS"
 
 
 def _wire_nginx(path: str, port: int, transport: str, domain: str | None,
@@ -164,7 +164,7 @@ def _wire_nginx(path: str, port: int, transport: str, domain: str | None,
     Returns (ok, detail). Backup + rollback on any failure."""
     site = nginx_path or NGINX_SITE
     if not os.path.exists(site):
-        return True, f"deferred: nginx site {site} not present on this host (wire it on the VPS)"
+        return False, f"deferred: nginx site {site} not present on this host (wire it on the VPS)"
     try:
         with open(site, encoding="utf-8") as f:
             text = f.read()
@@ -240,7 +240,8 @@ def _wire_nginx(path: str, port: int, transport: str, domain: str | None,
         ok_n, note = reload_result
     else:
         note = str(reload_result)
-        ok_n = not note.startswith("nginx -t FAILED") and "FAILED" not in note
+        ok_n = not (note.startswith("nginx -t FAILED") or note.startswith("deferred:")
+                    or "FAILED" in note or "not present here" in note)
     if not ok_n:
         shutil.copy2(bak, site)  # real rollback — invalid nginx config never kept
         return False, f"{note} — original nginx config restored"
@@ -252,9 +253,11 @@ def ensure_endpoint(protocol: str, transport: str, path: str,
                     domain: str | None = None, restart: bool = True) -> tuple:
     """Ensure a REAL external endpoint for (protocol, transport, path).
 
-    Returns (ok, detail, port, deferred). port=None when deferred (no engine
-    here). Never touches existing inbounds: a missing path gets a NEW inbound
-    on a free loopback port, so other configurations keep working unchanged.
+    Returns (ok, detail, port, deferred). port=None when no inbound could be
+    provisioned; a deferred nginx result may retain the inbound port for
+    diagnosis. Never touches existing inbounds: a missing path gets a NEW
+    inbound on a free loopback port, so other configurations keep working
+    unchanged.
     """
     if not path or not path.startswith("/") or any(c.isspace() for c in path):
         return False, f"Invalid PATH '{path}' (must start with /, no spaces)", None, False
@@ -319,6 +322,7 @@ def ensure_endpoint(protocol: str, transport: str, path: str,
     # 2) nginx location for this exact path (external entry point on 80/443)
     ok_n, note_n = _wire_nginx(path, port, transport, domain, nginx_path)
     if not ok_n:
-        return False, f"endpoint inbound ready on port {port} but nginx wiring failed: {note_n}", port, False
+        deferred = note_n.startswith("deferred:")
+        return False, f"endpoint inbound ready on port {port} but nginx wiring failed: {note_n}", port, deferred
     action = "created inbound" if created else "reused inbound"
     return True, f"{protocol}/{transport} {path}: {action} on 127.0.0.1:{port}; {note_n}", port, False
