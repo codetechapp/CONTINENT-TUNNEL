@@ -15,6 +15,7 @@ from ..services.systeminfo import (services_status, engine_status, disk_usage,
                                    uptime_str, dns_check, cert_info, tail_log, VERSION)
 from ..services.protocol_grants import ALL_PROTOCOLS
 from ..config import get_settings
+from ..errors import safe_http_error, is_local_terminal_request
 from .users import current_user
 
 router = APIRouter()
@@ -29,13 +30,20 @@ def overview(actor: User = Depends(current_user)):
 
 
 @router.get("/logs/{unit}")
-def logs(unit: str, actor: User = Depends(current_user)):
+def logs(unit: str, req: Request, actor: User = Depends(current_user)):
     if actor.role != "super_admin":
         raise HTTPException(403, "Super admin only")
     allowed = {"continent-backend", "ct-bot", "xray", "nginx", "udp-custom", "zivpn", "ssh"}
     if unit not in allowed:
         raise HTTPException(400, "Unknown service")
-    return tail_log(unit)
+    r = tail_log(unit)
+    if not is_local_terminal_request(req):
+        raise safe_http_error(403, "permission",
+            "Raw service logs are available only in the VPS terminal.",
+            r.get("log") or r.get("error") or "log unavailable", req)
+    if not r["ok"]:
+        raise HTTPException(400, f"Logs unavailable: {r['error']}")
+    return r
 
 
 @router.get("/domain-check")

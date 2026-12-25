@@ -16,8 +16,9 @@ import uuid as _uuid
 from ..services import engines
 from ..services.audit import audit
 from ..config import get_settings
+from ..errors import safe_http_error, new_incident, is_technical_detail
 from .. import security
-from ..validation import check_username, check_days, check_gb, ValidationError
+from ..validation import check_username, check_days, check_gb, check_path, ValidationError
 from .users import current_user
 
 router = APIRouter()
@@ -86,6 +87,19 @@ def create_client(body: CreateClientIn, req: Request, actor: User = Depends(curr
                                            Assignment.user_id == actor.id).first():
             raise HTTPException(403, f"Configuration '{cfg.name}' is not assigned to your account — "
                                      "ask the super administrator")
+
+    # §5.2/5.3 — for Xray protocols the PATH is defined EXCLUSIVELY in the
+    # configuration (super admin). A client request may repeat the same value
+    # for compatibility, but can never forge a different one. SSH/UDP-Custom/
+    # ZiVPN keep their own explicit "no PATH" validation below.
+    if cfg.protocol in ("VLESS", "VMess", "Trojan") and body.path is not None:
+        try:
+            sent_path = check_path(body.path)
+        except ValidationError as e:
+            raise HTTPException(400, str(e))
+        if sent_path != cfg.path:
+            raise HTTPException(403, "The PATH is managed by the super administrator in the "
+                                     "configuration — it cannot be changed when creating a client")
 
     # §5 — protocol authorization (server-side, same rule for every interface)
     if not protocol_allowed(db, actor, cfg.protocol):
@@ -180,7 +194,7 @@ def _create_ssh_client(body: CreateClientIn, cfg: VpnConfig, req: Request, actor
     if not ok_eng:
         if actor.role != "super_admin" and quota_bytes:
             release(db, actor, quota_bytes)
-        raise HTTPException(400, f"SSH engine: {detail} — client NOT created, quota released")
+        raise _engine_create_error("SSH", detail, req)
     # 2) kernel traffic accounting for this user (validated method; honest when unavailable)
     acc_ok, acc_detail = engines.ensure_ssh_accounting(username)
     # 3) DB row — the VPN username IS the client username (one identifier everywhere)
@@ -281,49 +295,87 @@ def _client_secret(c: Client) -> str | None:
         return None
 
 
+def _engine_create_error(protocol: str, detail, req: Request) -> HTTPException:
+    """Safe creation failure. Known high-level causes may be shown; all other
+    engine output is private. Keep the historical explicit NOT-created wording
+    so every interface can report a failed transaction unambiguously."""
+    # Only the high-level permission category is allowed in an interface
+    # message; no host, path, command or other VPS detail is copied through.
+    reason = "requires root" if "requires root" in str(detail).lower() else ""
+    friendly = f"The {protocol} engine could not create the account"
+    if reason:
+        friendly += f" — {reason}"
+    friendly += ". The client was NOT created and the quota was released."
+    return safe_http_error(400, "protocol", friendly, detail, req)
+
+
+def _engine_warning(detail) -> str:
+    """Safe engine warning: technical detail goes to the private logs only."""
+    import logging
+    inc = new_incident()
+    logging.getLogger("ct").error("INCIDENT %s category=protocol engine_warning technical=%s", inc, detail)
+    return f"engine_warning: the engine could not complete the operation (incident {inc}); details are in the backend logs"
+
+
+def _engine_failed(result) -> bool:
+    return isinstance(result, str) and result.startswith("engine_warning:")
+
+
+def _raise_engine_warning(result, req: Request, operation: str):
+    """Turn an engine warning into a real failed API operation.
+
+    The warning already contains its private incident reference; safe_http_error
+    propagates that same reference and never returns the raw engine output.
+    """
+    if _engine_failed(result):
+        raise safe_http_error(409, "protocol",
+            f"The engine could not {operation} the client. The panel operation was not completed.",
+            result, req)
+
+
 def _engine_action(c: Client, db: Session, action, *args):
     """Run a real engine action, dispatched by protocol (owner-validated logic).
     Honest reporting, never fake success. action ∈ engines.{suspend,resume,delete}_ssh_user
     plus 'xray_suspend'/'xray_resume'/'xray_delete' handled here."""
     cfg = db.query(VpnConfig).filter(VpnConfig.id == c.config_id).first()
     if not cfg:
-        return None
+        return _engine_warning("client configuration not found")
     proto = cfg.protocol
     # SSH and UDP-Custom share the real system-account engine
     if engines.is_ssh_engine(cfg) or proto == "UDP-Custom":
         user = _ssh_engine_user(c, cfg) or (c.username if proto == "UDP-Custom" else None)
         if not user:
-            return None
+            return _engine_warning("engine account not found")
         ok_eng, detail = action(user, *args)
-        return detail if ok_eng else f"engine_warning: {detail}"
+        return detail if ok_eng else _engine_warning(detail)
     # ZiVPN: password IS the auth key — real engine edit + service restart
     if proto == "ZiVPN":
         pw = _client_secret(c)
         if not pw:
-            return None
+            return _engine_warning("stored ZiVPN secret unavailable")
         if action is engines.delete_ssh_user:
             ok_eng, detail = engines.delete_zivpn_user(c.username, pw)
         elif action is engines.suspend_ssh_user:
             ok_eng, detail = engines.suspend_zivpn_user(c.username, pw)
         else:
             ok_eng, detail = engines.resume_zivpn_user(c.username, pw)
-        return detail if ok_eng else f"engine_warning: {detail}"
+        return detail if ok_eng else _engine_warning(detail)
     # VLESS / VMess / Trojan: real removal / re-addition in the Xray config
     if proto in ("VLESS", "VMess", "Trojan"):
         if action is engines.suspend_ssh_user or action is engines.delete_ssh_user:
             ok_eng, detail = xray_accounts.remove_client(c.username)
-            return detail if ok_eng else f"engine_warning: {detail}"
+            return detail if ok_eng else _engine_warning(detail)
         # resume → re-add with the stored secret and transport
         secret = _client_secret(c) or c.cred_uuid
         if not secret:
-            return "engine_warning: no stored secret — cannot re-add to engine"
+            return _engine_warning("no stored secret — cannot re-add to engine")
         if (getattr(c, "connection_type", None) == "reality"):
             ok_eng, detail = xray_accounts.add_reality_client(c.username, secret)
         else:
             tr = cfg.transport if cfg.transport in ("ws", "grpc", "xhttp") else "ws"
             ok_eng, detail = xray_accounts.add_client(proto, tr, c.username, secret)
-        return detail if ok_eng else f"engine_warning: {detail}"
-    return None
+        return detail if ok_eng else _engine_warning(detail)
+    return _engine_warning(f"no engine action implemented for {proto}")
 
 @router.get("/{client_id}")
 def get_client(client_id: str, actor: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -369,8 +421,12 @@ def get_credentials(client_id: str, req: Request, actor: User = Depends(current_
 @router.post("/{client_id}/suspend")
 def suspend_client(client_id: str, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
     c = _get_client_scoped(db, actor, client_id)
+    old_status = c.status
     c.status = "suspended"; db.commit()
     eng = _engine_action(c, db, engines.suspend_ssh_user)
+    if _engine_failed(eng):
+        c.status = old_status; db.commit()
+        _raise_engine_warning(eng, req, "suspend")
     audit(db, actor.id, "client.suspend", "client", c.id, "{}", req.client.host if req.client else "")
     out = {"ok": True, "status": "suspended"}
     if eng is not None:
@@ -380,8 +436,12 @@ def suspend_client(client_id: str, req: Request, actor: User = Depends(current_u
 @router.post("/{client_id}/resume")
 def resume_client(client_id: str, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
     c = _get_client_scoped(db, actor, client_id)
+    old_status = c.status
     c.status = "active"; db.commit()
     eng = _engine_action(c, db, engines.resume_ssh_user)
+    if _engine_failed(eng):
+        c.status = old_status; db.commit()
+        _raise_engine_warning(eng, req, "reactivate")
     audit(db, actor.id, "client.resume", "client", c.id, "{}", req.client.host if req.client else "")
     out = {"ok": True, "status": "active"}
     if eng is not None:
@@ -408,6 +468,7 @@ def _refund_on_delete(db: Session, actor: User, c: Client) -> int:
 def delete_client(client_id: str, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
     c = _get_client_scoped(db, actor, client_id)
     eng = _engine_action(c, db, engines.delete_ssh_user)
+    _raise_engine_warning(eng, req, "delete")
     refunded = _refund_on_delete(db, actor, c)
     db.delete(c); db.commit()
     audit(db, actor.id, "client.delete", "client", client_id, f'{{"refunded_bytes":{refunded}}}',
@@ -441,7 +502,27 @@ def bulk_action(body: BulkIn, req: Request, actor: User = Depends(current_user),
                 r = delete_client(cid, req, actor, db)
             results.append({"id": cid, "ok": True, **{k: v for k, v in r.items() if k in ("engine", "refunded_bytes")}})
         except HTTPException as e:
-            results.append({"id": cid, "ok": False, "error": e.detail})
+            item = {"id": cid, "ok": False, "error": e.detail}
+            headers = {k.lower(): v for k, v in (e.headers or {}).items()}
+            code = headers.get("x-error-code")
+            inc = headers.get("x-incident-id")
+            if is_technical_detail(e.detail):
+                # Bulk actions return HTTP 200 with per-item results, so the
+                # global exception handler cannot sanitize these nested errors.
+                category = code or "unexpected"
+                safe = safe_http_error(e.status_code, category,
+                    "The operation could not be completed for this item.",
+                    e.detail, req)
+                item["error"] = safe.detail
+                item["error_code"] = category
+                item["incident_id"] = (safe.headers.get("X-Incident-Id")
+                                       or safe.headers.get("x-incident-id"))
+            elif code or inc:
+                if code:
+                    item["error_code"] = code
+                if inc:
+                    item["incident_id"] = inc
+            results.append(item)
     done = sum(1 for r in results if r["ok"])
     audit(db, actor.id, f"client.bulk.{body.action}", "client", "", f'{{"requested":{len(body.ids)},"done":{done}}}',
           req.client.host if req.client else "")
@@ -481,10 +562,15 @@ def renew(client_id: str, days: int, req: Request, actor: User = Depends(current
     base = c.expires_at
     if base and (base.tzinfo is None or base < now):
         base = now
+    old_expiry, old_status = c.expires_at, c.status
     c.expires_at = (base or now) + timedelta(days=days)
     c.status = "active"
     db.commit()
     eng = _engine_action(c, db, engines.set_ssh_expiry, c.expires_at)
+    if _engine_failed(eng):
+        c.expires_at, c.status = old_expiry, old_status
+        db.commit()
+        _raise_engine_warning(eng, req, "renew")
     audit(db, actor.id, "client.renew", "client", c.id, f'{{"days":{days}}}', req.client.host if req.client else "")
     out = {"ok": True, "expires_at": c.expires_at.isoformat()}
     if eng is not None:
@@ -554,7 +640,7 @@ def _create_udp_custom_client(body: CreateClientIn, cfg: VpnConfig, req: Request
     if not ok_eng:
         if actor.role != "super_admin" and quota_bytes:
             release(db, actor, quota_bytes)
-        raise HTTPException(400, f"UDP-Custom account engine: {detail} — client NOT created, quota released")
+        raise _engine_create_error("UDP-Custom", detail, req)
     svc_ok, svc_detail = engines.udp_custom_service_status()
     c = _store_client(db, actor, cfg, username, password, quota_bytes, body.days, node_id=_node_id_of(db, actor, body))
     if not c:
@@ -604,7 +690,7 @@ def _create_zivpn_client(body: CreateClientIn, cfg: VpnConfig, req: Request, act
     if not ok_eng:
         if actor.role != "super_admin" and quota_bytes:
             release(db, actor, quota_bytes)
-        raise HTTPException(400, f"ZiVPN engine: {detail} — client NOT created, quota released")
+        raise _engine_create_error("ZiVPN", detail, req)
     c = _store_client(db, actor, cfg, username, password, quota_bytes, body.days, node_id=_node_id_of(db, actor, body))
     if not c:
         engines.delete_zivpn_user(username, password)
@@ -631,13 +717,15 @@ def _create_xray_client(body: CreateClientIn, cfg: VpnConfig, req: Request, acto
     engine config with backup + validation + controlled restart, importable
     links like the original script, Reality offered only when really configured."""
     reality_ok, reality_info = xray_accounts.reality_available()
-    # §1 — ONE PATH per configuration: the creator may override it for this
-    # client, otherwise the CONFIGURATION's PATH is used automatically. Empty
-    # configuration PATH → the wired default (/vless, /vmess, /trws, /xhttp).
-    effective_path = body.path if body.path is not None else cfg.path
+    # §1 — ONE PATH per configuration: always the CONFIGURATION's PATH for
+    # transports that actually use one. gRPC/Reality have no PATH and must not
+    # receive the configuration's ws/xhttp value. The request guard above
+    # rejects any different value, so there is no client override.
+    requested_transport = body.transport or cfg.transport or "ws"
+    effective_path = cfg.path if requested_transport in ("ws", "xhttp", "httpupgrade") else None
     fields, err = validate_client_fields(cfg.protocol, {
         "username": body.username, "password": body.password,
-        "transport": body.transport, "path": effective_path,
+        "transport": requested_transport, "path": effective_path,
         "security": body.security, "sni": body.sni,
         "_reality_available": reality_ok,
     })
@@ -667,7 +755,9 @@ def _create_xray_client(body: CreateClientIn, cfg: VpnConfig, req: Request, acto
         if not ok_ep:
             if actor.role != "super_admin" and quota_bytes:
                 release(db, actor, quota_bytes)
-            raise HTTPException(400, f"Endpoint provisioning failed — client NOT created, quota released: {ep_detail}")
+            raise safe_http_error(400, "configuration",
+                "The external endpoint could not be provisioned. The client was not created and the quota was released.",
+                ep_detail, req)
         endpoint_note = ep_detail
     if transport == "reality":
         ok_eng, detail = xray_accounts.add_reality_client(username, secret)
@@ -679,7 +769,7 @@ def _create_xray_client(body: CreateClientIn, cfg: VpnConfig, req: Request, acto
     if not ok_eng:
         if actor.role != "super_admin" and quota_bytes:
             release(db, actor, quota_bytes)
-        raise HTTPException(400, f"Xray engine: {detail} — client NOT created, quota released")
+        raise _engine_create_error(cfg.protocol, detail, req)
     ctype = transport if transport == "reality" else None
     c = _store_client(db, actor, cfg, username, secret, quota_bytes, body.days, connection_type=ctype, node_id=_node_id_of(db, actor, body))
     if c and cfg.protocol in ("VLESS", "VMess"):

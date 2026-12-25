@@ -25,13 +25,24 @@ returns deferred=True instead of pretending the endpoint is live: the caller
 knows the wiring must happen on the VPS.
 """
 import json
+import logging
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
+import uuid
 
 from . import xray_accounts
+
+log = logging.getLogger("ct")
+
+
+def _incident() -> str:
+    """Short incident reference: full technical details go to the private
+    backend logs, API callers only ever see this reference."""
+    return "CT-" + uuid.uuid4().hex[:8].upper()
 
 XRAY_PORT_RANGE = range(14000, 16000)   # free loopback ports for new inbounds
 NGINX_SITE = os.environ.get("CT_NGINX_SITE", "/etc/nginx/sites-available/ct-panel")
@@ -67,26 +78,84 @@ def _free_port(cfg: dict) -> int:
     return 0
 
 
-def _reload_nginx(nginx_path: str) -> str:
-    """Validate + reload nginx honestly; returns a detail note."""
+def _nginx_test_args(nginx_path: str, enabled_dirs=None):
+    """Build the CORRECT nginx validation command for an edited file.
+
+    Real bug fixed (VPS 2026-12-26): the previous code ran
+    `nginx -t -c /etc/nginx/sites-available/ct-panel`, i.e. it parsed a SITE
+    file as the MAIN configuration. The installer writes a `map` block at line
+    1 of that file, and `map` is only allowed inside `http {}` →
+    `[emerg] "map" directive is not allowed here ...:1`.
+
+    - If the file is the main config, or is linked into sites-enabled/conf.d
+      (the installer's layout), the ONLY meaningful check is `nginx -t` on the
+      full active configuration — which includes the edited site.
+    - Otherwise the file is validated inside a minimal wrapper
+      (`events{} http{ include <file>; }`) so `map` and `server` are parsed in
+      their allowed contexts, and we honestly report that the file still has
+      to be linked and reloaded on the VPS.
+    Returns (args, mode, tmpdir_or_None).
+    """
+    if os.path.basename(nginx_path) == "nginx.conf":
+        return ["nginx", "-t"], "main", None
+    real = os.path.realpath(nginx_path)
+    for d in (enabled_dirs if enabled_dirs is not None
+              else ["/etc/nginx/sites-enabled", "/etc/nginx/conf.d"]):
+        try:
+            for name in os.listdir(d):
+                if os.path.realpath(os.path.join(d, name)) == real:
+                    return ["nginx", "-t"], "main", None
+        except OSError:
+            pass
+    tmp = tempfile.mkdtemp(prefix="ct-nginx-test-")
+    wrapper = os.path.join(tmp, "nginx.conf")
+    with open(wrapper, "w", encoding="utf-8") as f:
+        f.write(f"pid {tmp}/nginx.pid;\nerror_log stderr;\nevents {{}}\n"
+                f"http {{\n    include {nginx_path};\n}}\n")
+    return ["nginx", "-t", "-c", wrapper, "-p", tmp], "wrapper", tmp
+
+
+def _reload_nginx(nginx_path: str, enabled_dirs=None) -> tuple:
+    """Validate + reload nginx honestly. Returns (ok, note).
+
+    Raw nginx output (paths, directives, commands) is logged ONLY in the
+    private backend logs under an incident reference; callers receive a safe
+    note with that reference — never raw technical output.
+    """
     if not shutil.which("nginx"):
-        return "nginx config written (nginx binary not present here — reload required on the VPS)"
+        return False, "deferred: nginx binary not present on this host; config written but not validated or reloaded"
+    args, mode, tmp = _nginx_test_args(nginx_path, enabled_dirs)
     try:
-        r = subprocess.run(["nginx", "-t", "-c", nginx_path] if os.path.basename(nginx_path) != "nginx.conf"
-                           else ["nginx", "-t"], capture_output=True, text=True, timeout=20)
-        if r.returncode != 0:
-            return f"nginx -t FAILED: {(r.stderr or r.stdout).strip()[:300]}"
+        r = subprocess.run(args, capture_output=True, text=True, timeout=20)
     except Exception as e:  # noqa: BLE001
-        return f"nginx -t unavailable: {e}"
+        inc = _incident()
+        log.error("INCIDENT %s nginx -t unavailable args=%s exc=%r", inc, args, e)
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+        return False, f"nginx validation could not run (incident {inc})"
+    if tmp:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if r.returncode != 0:
+        inc = _incident()
+        log.error("INCIDENT %s nginx -t FAILED args=%s output=%s", inc, args,
+                  (r.stderr or r.stdout)[-2000:])
+        return False, f"nginx configuration check failed (incident {inc})"
+    if mode == "wrapper":
+        return False, ("deferred: nginx syntax is valid for the edited file, but the site is not "
+                       "enabled in sites-enabled/conf.d; link it and reload nginx on the VPS")
     if shutil.which("systemctl"):
         try:
             r = subprocess.run(["systemctl", "reload", "nginx"], capture_output=True, text=True, timeout=20)
             if r.returncode == 0:
-                return "nginx config valid and reloaded"
-            return f"nginx -t OK but systemctl reload failed: {(r.stderr or r.stdout).strip()[:200]}"
+                return True, "nginx configuration valid and reloaded"
+            inc = _incident()
+            log.error("INCIDENT %s systemctl reload nginx failed: %s", inc, (r.stderr or r.stdout)[-500:])
+            return False, f"nginx configuration valid but reload failed (incident {inc})"
         except Exception as e:  # noqa: BLE001
-            return f"nginx -t OK, reload unavailable: {e}"
-    return "nginx -t OK (reload not available on this host)"
+            inc = _incident()
+            log.error("INCIDENT %s nginx reload unavailable exc=%r", inc, e)
+            return False, f"nginx reload unavailable (incident {inc})"
+    return False, "deferred: nginx configuration is valid but systemctl is unavailable; reload required on the VPS"
 
 
 def _wire_nginx(path: str, port: int, transport: str, domain: str | None,
@@ -95,7 +164,7 @@ def _wire_nginx(path: str, port: int, transport: str, domain: str | None,
     Returns (ok, detail). Backup + rollback on any failure."""
     site = nginx_path or NGINX_SITE
     if not os.path.exists(site):
-        return True, f"deferred: nginx site {site} not present on this host (wire it on the VPS)"
+        return False, f"deferred: nginx site {site} not present on this host (wire it on the VPS)"
     try:
         with open(site, encoding="utf-8") as f:
             text = f.read()
@@ -163,8 +232,17 @@ def _wire_nginx(path: str, port: int, transport: str, domain: str | None,
     except OSError as e:
         shutil.copy2(bak, site)
         return False, f"nginx write failed: {e}"
-    note = _reload_nginx(site)
-    if note.startswith("nginx -t FAILED"):
+    reload_result = _reload_nginx(site)
+    # Accept the legacy string result as well as the new (ok, note) pair. This
+    # keeps older installers/tests and third-party callers compatible, while
+    # still treating an explicit nginx failure as a rollback trigger.
+    if isinstance(reload_result, tuple):
+        ok_n, note = reload_result
+    else:
+        note = str(reload_result)
+        ok_n = not (note.startswith("nginx -t FAILED") or note.startswith("deferred:")
+                    or "FAILED" in note or "not present here" in note)
+    if not ok_n:
         shutil.copy2(bak, site)  # real rollback — invalid nginx config never kept
         return False, f"{note} — original nginx config restored"
     return True, f"nginx {path} -> 127.0.0.1:{port} wired ({note})"
@@ -175,9 +253,11 @@ def ensure_endpoint(protocol: str, transport: str, path: str,
                     domain: str | None = None, restart: bool = True) -> tuple:
     """Ensure a REAL external endpoint for (protocol, transport, path).
 
-    Returns (ok, detail, port, deferred). port=None when deferred (no engine
-    here). Never touches existing inbounds: a missing path gets a NEW inbound
-    on a free loopback port, so other configurations keep working unchanged.
+    Returns (ok, detail, port, deferred). port=None when no inbound could be
+    provisioned; a deferred nginx result may retain the inbound port for
+    diagnosis. Never touches existing inbounds: a missing path gets a NEW
+    inbound on a free loopback port, so other configurations keep working
+    unchanged.
     """
     if not path or not path.startswith("/") or any(c.isspace() for c in path):
         return False, f"Invalid PATH '{path}' (must start with /, no spaces)", None, False
@@ -242,6 +322,7 @@ def ensure_endpoint(protocol: str, transport: str, path: str,
     # 2) nginx location for this exact path (external entry point on 80/443)
     ok_n, note_n = _wire_nginx(path, port, transport, domain, nginx_path)
     if not ok_n:
-        return False, f"endpoint inbound ready on port {port} but nginx wiring failed: {note_n}", port, False
+        deferred = note_n.startswith("deferred:")
+        return False, f"endpoint inbound ready on port {port} but nginx wiring failed: {note_n}", port, deferred
     action = "created inbound" if created else "reused inbound"
     return True, f"{protocol}/{transport} {path}: {action} on 127.0.0.1:{port}; {note_n}", port, False

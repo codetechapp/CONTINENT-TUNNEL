@@ -57,5 +57,10 @@ def _visible_configs_with_protocol(db, actor, allowed):
     out = []
     for c in cfgs:
         if c.protocol in allowed:
-            out.append({"id": c.id, "name": c.name, "protocol": c.protocol})
+            # The creation form needs the configuration-owned PATH (and the
+            # transport/ports for honest read-only display). This is not a
+            # client credential: it is the same configuration data the backend
+            # uses automatically when the client is created.
+            out.append({"id": c.id, "name": c.name, "protocol": c.protocol,
+                        "transport": c.transport, "path": c.path, "ports": c.ports})
     return out
