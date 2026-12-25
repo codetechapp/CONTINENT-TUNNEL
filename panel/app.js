@@ -92,6 +92,12 @@ en:{
   uuidAuto:'UUID is generated automatically — never typed.',
   trojanPassHint:'Leave empty to generate, or type one (4-64 chars, no spaces or :).',
   connType:'Connection type', passwordRule:'4-64 chars, no spaces, no “:”',
+  connTypeHint:'direct = port 22 · payload = port 80 (HTTP injector) · ws-tls = 443 · all = the three',
+  cfgSshHint:'SSH has NO transport and NO PATH — only ports. Connection type is chosen when creating the client.',
+  cfgPortsHint:'This protocol only needs ports — no transport, no PATH.',
+  botGuideTitle:'Setup guide — follow the order, it takes 2 minutes',
+  botGuideSteps:'1) In Telegram, open @BotFather → send /newbot → copy the token.\n2) Paste the token below and press Save — THE TOKEN COMES FIRST.\n3) Press Start. The service secret was already configured by the installer (the “Initialize” button is only for rotating it).\n4) Get your numeric id from @userinfobot, then add it below in “Authorized Telegram admins” with your panel account — THE IDS COME AFTER THE TOKEN.\n5) Open your bot in Telegram → send /start. Done.',
+  botTokenFirst:'Step 1 — bot token (from @BotFather). Paste it and Save first.',
   pathHint:'Optional, must start with / (ws/xhttp only)', sni:'SNI (optional)',
   security:'Security', tls:'TLS (443)', none:'None (80)',
   noPathForGrpc:'gRPC has no PATH — the service name is fixed by the engine.',
@@ -177,6 +183,12 @@ fr:{
   uuidAuto:"L'UUID est généré automatiquement — jamais saisi.",
   trojanPassHint:'Laissez vide pour générer, ou saisissez (4-64 car., sans espace ni :).',
   connType:'Type de connexion', passwordRule:'4-64 car., sans espace ni « : »',
+  connTypeHint:'direct = port 22 · payload = port 80 (injecteur HTTP) · ws-tls = 443 · all = les trois',
+  cfgSshHint:'SSH n’a NI transport NI PATH — uniquement des ports. Le type de connexion se choisit à la création du client.',
+  cfgPortsHint:'Ce protocole a seulement besoin des ports — ni transport, ni PATH.',
+  botGuideTitle:'Guide d’installation — suis l’ordre, c’est fait en 2 minutes',
+  botGuideSteps:'1) Dans Telegram, ouvre @BotFather → envoie /newbot → copie le token.\n2) Colle le token ci-dessous et clique Enregistrer — LE TOKEN D’ABORD.\n3) Clique Démarrer. Le secret de service est DÉJÀ configuré par l’installation (le bouton « Initialiser » ne sert qu’à le changer).\n4) Récupère ton ID numérique avec @userinfobot, puis ajoute-le dans « Admins Telegram autorisés » avec ton compte panel — LES IDS VIENNENT APRÈS LE TOKEN.\n5) Ouvre ton bot dans Telegram → envoie /start. C’est fini.',
+  botTokenFirst:'Étape 1 — token du bot (via @BotFather). Colle-le et enregistre d’abord.',
   pathHint:'Optionnel, doit commencer par / (ws/xhttp uniquement)', sni:'SNI (optionnel)',
   security:'Sécurité', tls:'TLS (443)', none:'Aucun (80)',
   noPathForGrpc:"gRPC n'a pas de PATH — le nom de service est fixé par le moteur.",
@@ -658,6 +670,8 @@ function pageStats(){
 function pageBot(){
   const b = DATA.bot || {};
   return `<div class="page-head"><h1>${t('bot')}</h1></div>
+  <div class="card" style="margin-top:12px"><h3>${t('botGuideTitle')}</h3>
+    <p class="hint" style="white-space:pre-line;line-height:1.7">${t('botGuideSteps')}</p></div>
   <div class="grid cols2" style="margin-top:12px">
     <div class="card"><h3>${t('botStatus')}</h3><dl class="kv">
       <dt>${t('status')}</dt><dd><span class="badge ${b.enabled?'green':'red'}">${b.enabled?t('enabled'):t('disabled')}</span></dd>
@@ -673,7 +687,8 @@ function pageBot(){
       <button class="btn small" id="bot-logs">${t('logs')}</button>
     </div></div>
     <div class="card"><h3>${t('settings')}</h3>
-      <div class="field"><label>${t('botToken')}</label><input class="input" id="bot-token" placeholder="123456:ABC-DEF…"></div>
+      <div class="field"><label>${t('botToken')}</label><input class="input" id="bot-token" placeholder="123456:ABC-DEF…">
+        <div class="hint">${t('botTokenFirst')}</div></div>
       <label class="checkbox-row"><input type="checkbox" id="bot-enabled" ${b.enabled?'checked':''}> ${t('enabled')}</label>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
         <button class="btn primary" id="bot-save">${t('save')}</button>
@@ -1051,7 +1066,8 @@ async function openCreateClient(){
       } else if(f.name==='connection_type'){
         html += `<div class="field"><label>${t('connType')}</label><select class="input dyn" id="dyn-connection_type">
           <option value="all">all</option><option value="direct">direct (22)</option>
-          <option value="payload">payload (80)</option><option value="ws-tls">ws-tls (443)</option></select></div>`;
+          <option value="payload">payload (80)</option><option value="ws-tls">ws-tls (443)</option></select>
+          <div class="hint">${t('connTypeHint')}</div></div>`;
       } else if(f.name==='password'){
         const hint = proto==='Trojan' ? t('trojanPassHint') : t('passwordRule');
         html += `<div class="field"><label>${t('passwordForClient')}</label>
@@ -1288,21 +1304,45 @@ async function openNodeAssign(nodeId){
 }
 
 function openCreateConfig(){
+  // §4 (owner-validated): never mix parameters of two protocols and NEVER
+  // impose a PATH/transport on SSH — the form adapts to the chosen protocol.
+  const TR_PROTOS = ['VLESS','VMess','Trojan','Shadowsocks'];   // real transport-based protocols
   openModal(t('create')+' — '+t('configs'), `
     <div class="field"><label>${t('name')}</label><input class="input" id="cc-name" placeholder="ORANGE PREMIUM"></div>
     <div class="field"><label>${t('protocol')}</label><select class="input" id="cc-proto">
       ${['VLESS','VMess','Trojan','SSH','UDP-Custom','ZiVPN','Shadowsocks','SOCKS','HTTP'].map(p=>`<option>${p}</option>`).join('')}</select></div>
-    <div class="field"><label>${t('transport')}</label><select class="input" id="cc-transport">
+    <div class="field" id="cc-tr-field"><label>${t('transport')}</label><select class="input" id="cc-transport">
       ${['raw','ws','grpc','xhttp','udp'].map(p=>`<option>${p}</option>`).join('')}</select></div>
-    <div class="field"><label>${t('path')} (ws/xhttp)</label><input class="input" id="cc-path" placeholder="/ws"></div>
+    <div class="field" id="cc-path-field"><label>${t('path')} (ws/xhttp)</label><input class="input" id="cc-path" placeholder="/ws">
+      <div class="hint">${t('pathHint')}</div></div>
     <div class="field"><label>${t('ports')}</label><input class="input" id="cc-ports" placeholder="443,80"></div>
+    <p class="hint" id="cc-proto-hint"></p>
     <div class="error-text" id="cc-err"></div>`,
     `<button class="btn" id="cc-cancel">${t('cancel')}</button><button class="btn primary" id="cc-save">${t('create')}</button>`);
+  const syncProto = ()=>{
+    const pr = $('#cc-proto').value;
+    const isTr = TR_PROTOS.includes(pr);
+    $('#cc-tr-field').style.display = isTr ? '' : 'none';
+    const trv = $('#cc-transport').value;
+    $('#cc-path-field').style.display = (isTr && (trv==='ws' || trv==='xhttp')) ? '' : 'none';
+    $('#cc-proto-hint').textContent = pr==='SSH' ? t('cfgSshHint') : (isTr ? '' : t('cfgPortsHint'));
+    $('#cc-ports').placeholder = pr==='SSH' ? '22,80,443' : '443,80';
+  };
+  $('#cc-proto').onchange = syncProto;
+  $('#cc-transport').onchange = syncProto;
+  syncProto();
   $('#cc-cancel').onclick = closeModal;
   $('#cc-save').onclick = async ()=>{
     try{
-      await api('POST','/api/configs/',{name:$('#cc-name').value.trim(),protocol:$('#cc-proto').value,
-        transport:$('#cc-transport').value,path:$('#cc-path').value.trim()||null,ports:$('#cc-ports').value.trim(),engine:'',kind:'local'});
+      const pr = $('#cc-proto').value, isTr = TR_PROTOS.includes(pr);
+      const body = {name:$('#cc-name').value.trim(), protocol:pr,
+        ports:$('#cc-ports').value.trim(), engine:'', kind:'local'};
+      if(isTr){
+        body.transport = $('#cc-transport').value;
+        const trv = body.transport;
+        body.path = (trv==='ws'||trv==='xhttp') ? ($('#cc-path').value.trim()||null) : null;
+      } else { body.transport = ''; body.path = null; }
+      await api('POST','/api/configs/', body);
       toast(t('created')); closeModal(); render();
     }catch(e){ $('#cc-err').textContent = e.message; }
   };

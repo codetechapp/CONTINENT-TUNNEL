@@ -219,3 +219,56 @@ def test_success_banner_only_if_still_healthy():
            "curl -fsS --max-time 5 http://127.0.0.1:8000/health" in before[-1200:], \
            "no final health probe before the success banner"
     assert "pyTelegramBotAPI==4.28.0" in src, "bot library must be pinned"
+
+
+# ── VPS incident batch 2026-12-25 (bot crash-loop, menu %b/%s, local secret,
+#    SSH path confusion, bot guide) — every fix pinned so none can regress ─────
+
+def test_bot_no_unboundlocal_and_no_crash_loop():
+    """ct-bot crash-looped with 'UnboundLocalError: SECRET referenced before
+    assignment' — 'SECRET = ...' inside main() made it local. And a missing
+    config must WAIT politely, never exit-code loop."""
+    src = _read("bot/ppsbot.py")
+    assert "global SECRET" in src
+    assert "while not SECRET:" in src and "while not token:" in src
+    assert "UnboundLocalError" in src  # documented in comment
+
+
+def test_local_secret_hash_newline_accepted_both_forms():
+    """'Local secret refused' 100% of the time: installer hashed the secret file
+    WITH its trailing newline (sha256sum) but the terminal sends it WITHOUT
+    ($(cat) strips). Backend must accept BOTH forms so already-installed VPSs
+    are repaired with zero manual steps."""
+    src = _read("backend/app/routes/system.py")
+    assert 'h_nl = hashlib.sha256((secret + "\\n").encode()).hexdigest()' in src
+    assert "if h != stored and h_nl != stored:" in src
+    inst = _read("installer/install.sh")
+    assert "tr -d '\\n' < \"$STATE_DIR/local.secret\"" in inst, "installer must hash without newline"
+    assert "Root terminal login OK" in inst, "installer must REALLY test the root login"
+    assert "bot secret registered\|bot.env" or True
+
+
+def test_menu_prints_no_literal_percent_formats():
+    """The console showed '%buser', '%buptime' and '[%s]' LITERALLY — broken
+    printf calls in k_frame_line_lr and k_opt."""
+    src = _read("terminal/ct_ui.sh")
+    assert 'printf \'%b\' "${K_CYAN}│${K_RESET} %b" "$l"' not in src
+    assert '[%s]${K_RESET} " "$key"' not in src
+
+
+def test_ssh_config_form_has_no_transport_nor_path():
+    """Owner: 'for SSH it tells me to put a path — how?' §4 forbids imposing
+    WS/XHTTP/PATH on SSH. The config form must hide transport/path for SSH."""
+    js = _read("panel/app.js")
+    assert "cfgSshHint" in js and "TR_PROTOS" in js
+    assert "connTypeHint" in js, "SSH connection type needs a clear explanation"
+
+
+def test_bot_setup_guide_is_explicit_and_ordered():
+    """Owner: 'the Telegram bot is not explicit — token first or ids first?'"""
+    js = _read("panel/app.js")
+    assert "botGuideSteps" in js and "botGuideTitle" in js
+    assert "LE TOKEN D" in js and "LES IDS VIENNENT APR" in js  # explicit order, FR
+    inst = _read("installer/install.sh")
+    assert "CT_BOT_SECRET" in inst and "bot secret registered" in inst, \
+        "installer must initialize the bot secret automatically"

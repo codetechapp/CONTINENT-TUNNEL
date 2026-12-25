@@ -69,11 +69,18 @@ def root_login(req: Request, db: Session = Depends(get_db)):
     ip = req.client.host if req.client else ""
     if ip not in ("127.0.0.1", "::1", "localhost"):
         raise HTTPException(403, "Terminal login is only reachable from the VPS itself")
-    secret = req.headers.get("X-CT-Local-Secret", "")
+    # .strip(): shells/headers never carry the trailing newline of the file
+    secret = (req.headers.get("X-CT-Local-Secret") or "").strip()
     stored = _local_secret_hash()
     if not stored or not secret:
-        raise HTTPException(403, "Local terminal secret not configured — re-run the installer")
-    if hashlib.sha256(secret.encode()).hexdigest() != stored:
+        raise HTTPException(403, "Local terminal secret not configured — run: cd /root/CONTINENT-TUNNEL && ./installer/install.sh (it repairs it)")
+    # Real VPS incident 2026-12-25: the installer hashed the file content WITH
+    # its trailing newline (sha256sum) but the terminal sends the secret WITHOUT
+    # it ($(cat) strips) → 'Invalid local secret' 100% of the time. Both forms
+    # are accepted so ALREADY-INSTALLED VPSs are repaired without any manual step.
+    h = hashlib.sha256(secret.encode()).hexdigest()
+    h_nl = hashlib.sha256((secret + "\n").encode()).hexdigest()
+    if h != stored and h_nl != stored:
         audit(db, None, "terminal.root_login_denied", "system", "", "{}", ip)
         raise HTTPException(403, "Invalid local secret")
     sa = db.query(User).filter(User.role == "super_admin", User.status == "active").first()

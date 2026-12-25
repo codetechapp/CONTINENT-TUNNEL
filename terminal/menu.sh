@@ -64,6 +64,9 @@ login() {
       sleep 1; return 0
     fi
     k_warn "Local secret refused — falling back to panel credentials"
+    local why; why=$(jget "$resp" "d.get('detail') or ''")
+    [ -n "$why" ] && k_warn "Reason: $why"
+    k_warn "Repair as root: cd /root/CONTINENT-TUNNEL && ./installer/install.sh (repairs the secret, nothing else)"
   fi
   read -rp "  Panel username: " ME_USER_IN
   read -rsp "  Password: " ME_PASS; echo
@@ -556,11 +559,13 @@ menu_config() {
     k_frame_top
     k_frame_line "D — CONFIGURATION" "${K_BOLD}${K_WHITE}"
     k_opt "1" "Panel domain (executed steps listed, nothing simulated)"
-    k_opt "2" "Telegram bot — status"
-    k_opt "3" "Telegram bot — token / enable"
-    k_opt "4" "Telegram bot — authorized admins"
-    k_opt "5" "Telegram bot — service (start/stop/restart) & test API"
-    k_opt "6" "Telegram bot — logs"
+    k_sep
+  k_frame_line "$(printf '%b' "${K_DIM}Bot setup order: 1) token (@BotFather) → 2) enable → 3) your Telegram id. Secret already set by installer.${K_RESET}")" "$K_DIM"
+  k_opt "2" "Telegram bot — status"
+  k_opt "3" "Telegram bot — STEP 1: set the token / enable"
+  k_opt "4" "Telegram bot — STEP 2 (after token): authorized admins (your Telegram id)"
+  k_opt "5" "Telegram bot — service (start/stop/restart) & test API"
+  k_opt "6" "Telegram bot — logs"
     k_opt "7" "Configurations list"
     k_opt "8" "Nodes"
     k_opt "0" "Back" "$K_RED"
@@ -612,6 +617,12 @@ else:
 }
 
 bot_token_ui() {
+  echo "  ── Bot setup, in order: the TOKEN first, the Telegram ids after. ──"
+  echo "  1) In Telegram open @BotFather → send /newbot → copy the token."
+  echo "  2) Paste it below. 3) Enable + start the service (option 5)."
+  echo "  4) Then option 4: add your Telegram id (get it from @userinfobot)."
+  echo "  The service secret is already configured by the installer."
+  echo
   read -rp "  Bot token from @BotFather (empty = keep): " tok
   read -rp "  Enable the bot? (y/n/enter = keep): " en
   local body="{}"
