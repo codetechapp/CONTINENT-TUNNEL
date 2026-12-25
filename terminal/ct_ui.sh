@@ -37,22 +37,25 @@ k_frame_title() { # full boxed centered header
 }
 
 k_frame_line_lr() { # left/right text inside the frame
+  # real VPS bug 2026-12-25: printf '%b' "… %b" "$l" printed a LITERAL %b
+  # (and %buser/%buptime appeared raw) — build the string, one %b, no traps.
   local l="$1" r="$2" lv rv gap
   lv=$(strip_ansi "$l"); rv=$(strip_ansi "$r")
   gap=$(( K_FRAME_WIDTH - ${#lv} - ${#rv} - 2 ))
   (( gap < 1 )) && gap=1
-  printf '%b' "${K_CYAN}│${K_RESET} %b" "$l"
+  printf '%b' "${K_CYAN}│${K_RESET} ${l}"
   printf '%*s' "$gap" ""
-  printf '%b %b\n' "$r" "${K_CYAN}│${K_RESET}"
+  printf '%b\n' " ${r} ${K_CYAN}│${K_RESET}"
 }
 
 k_sep() { printf '%b\n' "${K_BLUE}$(printf '─%.0s' $(seq 1 $((K_FRAME_WIDTH + 2))))${K_RESET}"; }
 
 k_opt() {  # menu option line in a closed frame: [key] label
+  # real VPS bug 2026-12-25: printf '%b' "…[%s]…" "$key" printed a LITERAL [%s]
+  # for every menu entry — the key is now expanded before printing.
   local key="$1" label="$2" color="${3:-$K_GREEN}"
-  printf '%b' "${K_CYAN}│${K_RESET}  ${color}[%s]${K_RESET} " "$key"
+  printf '%b' "${K_CYAN}│${K_RESET}  ${color}[${key}]${K_RESET} ${label}"
   local used=$(( ${#key} + 6 + $(strip_ansi "$label" | wc -c) ))
-  printf '%b' "$label"
   local pad=$(( K_FRAME_WIDTH - used )); (( pad < 1 )) && pad=1
   printf '%*s%b\n' "$pad" "" "${K_CYAN}│${K_RESET}"
 }

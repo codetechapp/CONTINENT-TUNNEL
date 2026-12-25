@@ -20,6 +20,7 @@ English by default.
 import json
 import os
 import sys
+import time
 import urllib.request
 import urllib.error
 
@@ -82,6 +83,9 @@ HELP = (
 
 
 def main():
+    global SECRET  # real VPS incident 2026-12-25: 'SECRET = ...' below made it
+    # local → 'UnboundLocalError: SECRET referenced before assignment' on EVERY
+    # start, even fully configured. The bot could never run.
     if telebot is None:
         print("pyTelegramBotAPI not installed (pip install pyTelegramBotAPI) — bot cannot start")
         sys.exit(1)
@@ -94,8 +98,22 @@ def main():
         except OSError:
             pass
     if not SECRET:
-        print("CT_BOT_SECRET missing — run 'init' from the panel/terminal first")
-        sys.exit(1)
+        # NOT an error crash-loop: wait politely until the configuration exists
+        # (the installer/panel create it) — then continue automatically. The
+        # user should NEVER see tracebacks nor have to restart the service.
+        print("Bot not configured yet — waiting for setup (panel → Telegram bot, or terminal D). "
+              "The bot starts automatically once the token is saved.", flush=True)
+        while not SECRET:
+            time.sleep(60)
+            try:
+                with open("/etc/ct/bot.env") as f:
+                    for line in f:
+                        if line.startswith("CT_BOT_SECRET="):
+                            SECRET = line.split("=", 1)[1].strip()
+                            os.environ["CT_BOT_SECRET"] = SECRET
+            except OSError:
+                pass
+        print("Configuration found — starting…", flush=True)
 
     # token from the backend settings (never hard-coded — §13)
     def fetch_token():
@@ -108,9 +126,12 @@ def main():
             return None
 
     token = fetch_token() or os.environ.get("CT_BOT_TOKEN", "")
-    if not token:
-        print("Bot token not configured — set it from the panel/terminal (stored encrypted)")
-        sys.exit(1)
+    while not token:
+        # same polite wait: token is set from the panel/terminal — no crash loop
+        print("Bot token not set yet — add it in the panel (Telegram bot → Token → Save). "
+              "Retrying in 60s, starts automatically.", flush=True)
+        time.sleep(60)
+        token = fetch_token() or os.environ.get("CT_BOT_TOKEN", "")
     bot = telebot.TeleBot(token)
 
     def denied(m, r):

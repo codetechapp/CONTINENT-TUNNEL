@@ -502,9 +502,19 @@ if ! done_ms m8b_terminal; then
   if [ ! -f "$STATE_DIR/local.secret" ]; then
     umask 077
     openssl rand -hex 32 > "$STATE_DIR/local.secret"
-    sha256sum "$STATE_DIR/local.secret" | awk '{print $1}' > "$STATE_DIR/local.secret.hash"
-    chmod 600 "$STATE_DIR/local.secret" "$STATE_DIR/local.secret.hash"
+    chmod 600 "$STATE_DIR/local.secret"
     umask 022
+  fi
+  # hash of the secret AS THE TERMINAL SENDS IT (no trailing newline) —
+  # real VPS bug 2026-12-25: hashing the raw file (with \n) made the local
+  # root login fail 100% of the time. Regenerated if missing or mismatched.
+  _sec=$(tr -d '\n' < "$STATE_DIR/local.secret")
+  _want=$(printf '%s' "$_sec" | sha256sum | awk '{print $1}')
+  _have=$(tr -d '\n' < "$STATE_DIR/local.secret.hash" 2>/dev/null || true)
+  if [ "$_want" != "$_have" ] \
+     && [ "$(printf '%s\n' "$_sec" | sha256sum | awk '{print $1}')" != "$_have" ]; then
+    umask 077; printf '%s' "$_want" > "$STATE_DIR/local.secret.hash"
+    chmod 600 "$STATE_DIR/local.secret.hash"; umask 022
   fi
   # the backend service reads the hash through the environment
   grep -q CT_LOCAL_SECRET_HASH_FILE "$STATE_DIR/backend.env" 2>/dev/null || \
@@ -558,6 +568,36 @@ UNIT
     sleep 1
   done
   [ "$READY" = "1" ] || fail "backend did not come back after restart — run: journalctl -u continent-backend -n 50"
+  # REAL round-trip of the root terminal login (the \n hash bug of 2026-12-25
+  # would otherwise survive an install reported as successful)
+  _sec=$(tr -d '\n' < "$STATE_DIR/local.secret" 2>/dev/null || true)
+  if [ -n "$_sec" ]; then
+    RL=$(curl -sS --max-time 10 -X POST -H "X-CT-Local-Secret: $_sec" http://127.0.0.1:8000/api/system/root-login 2>&1) || true
+    if echo "$RL" | grep -q "access_token"; then
+      log "Root terminal login OK — the console opens without any password"
+    else
+      echo "  Server answer was: $RL"
+      fail "root terminal login refused — run: cat /etc/ct/local.secret.hash ; journalctl -u continent-backend -n 30"
+    fi
+  fi
+  # bot service secret — initialized HERE so the user NEVER has to press a
+  # mysterious 'init' button (their words: "what to do first, token or ids?")
+  if [ ! -f "$STATE_DIR/bot.env" ] || ! grep -q "^CT_BOT_SECRET=" "$STATE_DIR/bot.env" 2>/dev/null; then
+    BOT_SECRET=$(openssl rand -hex 24)
+    umask 077; printf 'CT_BOT_SECRET=%s\n' "$BOT_SECRET" > "$STATE_DIR/bot.env"; chmod 600 "$STATE_DIR/bot.env"; umask 022
+    (cd /opt/continent-tunnel/backend && /opt/ct-venv/bin/python - "$BOT_SECRET" <<'PYBOT'
+import sys, hashlib
+from app.database import SessionLocal
+from app.services.bot_service import get_bot_settings
+db = SessionLocal(); s = get_bot_settings(db)
+if not s.secret_hash:
+    s.secret_hash = hashlib.sha256(sys.argv[1].encode()).hexdigest(); db.commit()
+    print("bot secret registered")
+else:
+    print("bot secret already registered — env file only")
+PYBOT
+    ) && log "Telegram bot: service secret configured automatically — you only add the TOKEN (panel → Telegram bot)"
+  fi
   milestone m8b_terminal
 fi
 
