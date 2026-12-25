@@ -89,15 +89,13 @@ apt-get update -y
 apt-get install -y dropbear
 grep -q "^PasswordAuthentication yes" /etc/ssh/sshd_config || \
 sed -i 's/^PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
-for port in 500 40000 81 51443 58080 666; do
-grep -q "^Port $port" /etc/ssh/sshd_config || \
-echo "Port $port" >> /etc/ssh/sshd_config
-done
+# Standard scheme only: OpenSSH direct on 22. Exotic ports (500/40000/81/51443/58080/666) removed.
 systemctl restart ssh
+# Dropbear: internal backend ONLY (8888, reachable via nginx /ssh on 80 payload / 443 WSS).
 cat > /etc/default/dropbear << END
 NO_START=0
-DROPBEAR_PORT=111
-DROPBEAR_EXTRA_ARGS="-p 8888 -p 69 -p 222 -p 22"
+DROPBEAR_PORT=8888
+DROPBEAR_EXTRA_ARGS=""
 DROPBEAR_BANNER="/etc/issue.net"
 DROPBEAR_RECEIVE_WINDOW=65536
 END
@@ -258,14 +256,16 @@ apt-get update -y
 apt-get install -y wget curl python3
 }
 install_ws_scripts() {
-# Real, persistent WebSocket layer in front of Dropbear (now on 8888).
+# Real, persistent WebSocket layer in front of Dropbear (internal 8888).
 # Two independent forwarders, each backed by an actual systemd unit
 # (Restart=on-failure), replacing the old tmux-based setup which died
 # on every reboot and the previous ws.py/ws-com path whose service
 # files were never bundled.
 #
-#  - dropbear-ws.py -> /usr/local/bin/ws-dropbear, listens on 8880,
-#    forwards to 127.0.0.1:8888 (dropbear). Public WS entry point.
+#  - dropbear-ws.py -> /usr/local/bin/ws-dropbear, listens on 127.0.0.1:8880,
+#    forwards to 127.0.0.1:8888 (dropbear). Reached via nginx:
+#    port 80  → location /ssh (SSH Payload, plain WS)
+#    port 443 → location /ssh (SSH WebSocket over TLS)
 #  - ws-stunnel      -> /usr/local/bin/ws-stunnel, listens on 700,
 #    forwards to 127.0.0.1:69 (secondary/OpenVPN path).
 local_install "module/dropbear-ws.py" "/usr/local/bin/ws-dropbear"

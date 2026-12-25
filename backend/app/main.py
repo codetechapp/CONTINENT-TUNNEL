@@ -10,6 +10,16 @@ from .routes import auth, users, clients, configs, quotas, stats, settings as se
 # Create tables (migrations versionnées: alembic à ajouter en Étape finale)
 Base.metadata.create_all(bind=engine)
 
+# Lightweight additive migration: add cred_username_enc to pre-existing DBs
+from sqlalchemy import text as _text, inspect as _inspect
+try:
+    cols = {c["name"] for c in _inspect(engine).get_columns("clients")}
+    if "cred_username_enc" not in cols:
+        with engine.begin() as conn:
+            conn.execute(_text("ALTER TABLE clients ADD COLUMN cred_username_enc TEXT"))
+except Exception:
+    pass  # fresh DBs already have it via create_all
+
 app = FastAPI(title="CONTINENT TUNNEL", version="2.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 register_error_handlers(app)

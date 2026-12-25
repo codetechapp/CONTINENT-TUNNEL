@@ -1,0 +1,94 @@
+"""Lock in the required port scheme (user spec + research):
+SSH Payload 80, SSH WS+TLS 443, SSH direct 22, UDP-Custom 1-65535,
+VMess/VLESS standard TLS 443 / NTLS 80 — and no legacy 109/8880 anywhere."""
+import re, pathlib
+from app.services.protocols import MATRIX, generate_credentials, build_client_uri, connection_info, validate_config
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+
+
+# --- SSH: identifiers + ports of each variant returned directly ---
+def test_ssh_connection_info_ports():
+    creds = generate_credentials("SSH")
+    info = connection_info("SSH", "ws", "/ssh", creds)
+    assert info["username"] == creds["username"]
+    assert info["password"] == creds["password"]
+    assert info["port_direct"] == 22
+    assert info["port_payload"] == 80
+    assert info["port_ws_tls"] == 443
+    assert info["ws_path"] == "/ssh"
+
+
+def test_ssh_payload_transport():
+    ok, _ = validate_config("SSH", "payload")
+    assert ok, "SSH payload variant must be a valid transport"
+    creds = generate_credentials("SSH")
+    info = connection_info("SSH", "payload", None, creds)
+    assert info["port_payload"] == 80
+    assert "Upgrade: websocket" in info["payload"]
+
+
+def test_ssh_uri_ports():
+    creds = generate_credentials("SSH")
+    assert build_client_uri("SSH", "d.com", 0, creds, "raw", None).endswith("@d.com:22#CT")
+    assert build_client_uri("SSH", "d.com", 0, creds, "payload", None).endswith("@d.com:80#CT")
+    assert build_client_uri("SSH", "d.com", 0, creds, "ws", "/ssh").endswith("@d.com:443#CT")
+
+
+# --- VMess/VLESS standard: TLS 443 / NTLS 80 ---
+def test_vmess_vless_standard_ports():
+    import base64, json as _json
+    for proto in ("VMess", "VLESS"):
+        creds = generate_credentials(proto)
+        info = connection_info(proto, "ws", "/p", creds)
+        assert info["port_tls"] == 443 and info["port_ntls"] == 80, proto
+        uri_tls = build_client_uri(proto, "d.com", 0, creds, "ws", "/p", "tls")
+        uri_ntls = build_client_uri(proto, "d.com", 0, creds, "ws", "/p", "none")
+        if proto == "VMess":
+            # vmess:// carries a base64 JSON payload — decode and read the port
+            assert _json.loads(base64.b64decode(uri_tls[8:]))["port"] == "443"
+            assert _json.loads(base64.b64decode(uri_ntls[8:]))["port"] == "80"
+        else:
+            assert ":443" in uri_tls, proto
+            assert ":80" in uri_ntls, proto
+
+
+# --- UDP-Custom: full range 1-65535 ---
+def test_udp_custom_range():
+    creds = generate_credentials("UDP-Custom")
+    info = connection_info("UDP-Custom", "udp", None, creds)
+    assert info["port_range"] == "1-65535"
+    assert info["configurable"] is True
+
+
+# --- Hysteria2/TUIC UDP 443, ZiVPN 5667, WireGuard 51820 ---
+def test_other_protocol_ports():
+    for proto, port in (("Hysteria2", 443), ("TUIC", 443), ("ZiVPN", 5667), ("WireGuard", 51820)):
+        creds = generate_credentials(proto)
+        info = connection_info(proto, MATRIX[proto]["transports"][0], None, creds)
+        ports = [v for k, v in info.items() if "port" in k]
+        assert port in ports, f"{proto}: expected port {port}, got {info}"
+
+
+# --- No legacy SSH ports 109 / 8880 announced to clients ---
+def test_no_legacy_ssh_ports_in_active_code():
+    # Client-facing surfaces must never announce 109 or 8880 for SSH.
+    client_facing = ["menu/ssh.sh", "menu/port.sh", "module/ssh_core.py",
+                     "docs/PROTOCOLS.md", "backend/app/services/protocols.py"]
+    for rel in client_facing:
+        text = (REPO / rel).read_text(encoding="utf-8", errors="ignore")
+        assert not re.search(r"\b109\b", text), f"legacy port 109 still in {rel}"
+        assert not re.search(r"\b8880\b", text), f"legacy 8880 still announced in {rel}"
+    # Core plumbing: 109 banned everywhere; 8880 only as internal 127.0.0.1 bridge.
+    for rel in ["core/sshws.sh", "module/nginx.conf", "docs/port_info"]:
+        text = (REPO / rel).read_text(encoding="utf-8", errors="ignore")
+        assert not re.search(r"\b109\b", text), f"legacy port 109 still in {rel}"
+        for m in re.finditer(r"\b8880\b", text):
+            ctx = text[max(0, m.start() - 20):m.end() + 40]
+            assert "127.0.0.1" in ctx or "local" in ctx or "interne" in ctx, \
+                f"8880 exposed publicly in {rel}: ...{ctx}..."
+
+
+def test_nginx_exposes_ssh_on_80_and_443():
+    conf = (REPO / "module/nginx.conf").read_text(encoding="utf-8")
+    assert conf.count("location /ssh") == 2, "nginx must expose /ssh on both 80 and 443"

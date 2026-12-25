@@ -54,6 +54,7 @@ class Client(Base):
     # VPN credentials stored encrypted (authorized retrieval), panel passwords never stored here
     cred_uuid = Column(String(64), nullable=True)
     cred_password_enc = Column(Text, nullable=True)
+    cred_username_enc = Column(Text, nullable=True)  # SSH / userpass protocols (encrypted)
     quota_bytes = Column(BigInteger, default=0)
     used_bytes = Column(BigInteger, default=0)
     expires_at = Column(DateTime(timezone=True), nullable=False)

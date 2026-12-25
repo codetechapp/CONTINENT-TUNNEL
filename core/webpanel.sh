@@ -19,7 +19,7 @@ CFG_DIR="/etc/ct/webpanel"
 # must never be handed to the web panel, even if nothing is currently
 # listening on them at install time (e.g. right after a fresh boot
 # before every service has started).
-RESERVED_PORTS="80 443 109 8888 69 222 22 8880 700 447 777 1194 2200 8000 3128 5667 7100 7200 7300 36712"
+RESERVED_PORTS="80 443 22 8888 8880 1194 2200 8000 3128 8080 5667 51820 53 7100 7200 7300 36712 2082 2083 2086 2087"
 
 is_port_reserved() {
 local p="$1"
@@ -160,7 +160,7 @@ setup_port_changer() {
 cat > /usr/local/sbin/ct-webpanel-setport <<'SETPORTEOF'
 #!/bin/bash
 CFG_DIR="/etc/ct/webpanel"
-RESERVED_PORTS="80 443 109 8888 69 222 22 8880 700 447 777 1194 2200 8000 3128 5667 7100 7200 7300 36712"
+RESERVED_PORTS="80 443 22 8888 8880 1194 2200 8000 3128 8080 5667 51820 53 7100 7200 7300 36712 2082 2083 2086 2087"
 new_port="$1"
 if [ -z "$new_port" ] || ! [[ "$new_port" =~ ^[0-9]+$ ]] || [ "$new_port" -lt 1 ] || [ "$new_port" -gt 65535 ]; then
   echo "Usage: ct-webpanel-setport <port_number>"
@@ -247,8 +247,12 @@ create_service
 setup_sync
 setup_port_changer
 port=$(cat "$CFG_DIR/port" 2>/dev/null || echo 8443)
-myip=$(cat /etc/ct/ipv4 2>/dev/null)
-log "Web panel installed: http://${myip}:${port}/"
+domain=$(cat /etc/xray/domain 2>/dev/null)
+if [ -n "$domain" ]; then
+log "Web panel installed: https://${domain}/ (reverse proxy -> 127.0.0.1:${port})"
+else
+log "Web panel installed locally on 127.0.0.1:${port} — HTTPS requires a domain (see installer)"
+fi
 else
 log "Web panel not installed (backend_ok=$backend_ok frontend_ok=$frontend_ok, see /tmp/ct-webpanel-npm.log)."
 fi

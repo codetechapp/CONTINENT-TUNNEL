@@ -59,8 +59,11 @@ def create_client(body: CreateClientIn, req: Request, actor: User = Depends(curr
             raise HTTPException(400, err2)
     creds = generate_credentials(cfg.protocol)
     cred_enc = security.encrypt(creds.get("password", creds.get("uuid", "")))
+    # userpass protocols (SSH, SOCKS, UDP-Custom, ZiVPN...): store the username encrypted too
+    user_enc = security.encrypt(creds["username"]) if creds.get("username") else None
     c = Client(username=username, config_id=cfg.id, created_by=actor.id,
                cred_uuid=creds.get("uuid"), cred_password_enc=cred_enc,
+               cred_username_enc=user_enc,
                quota_bytes=quota_bytes, expires_at=datetime.now(timezone.utc) + timedelta(days=body.days))
     db.add(c)
     db.commit()
@@ -140,6 +143,11 @@ def get_credentials(client_id: str, req: Request, actor: User = Depends(current_
             creds["password"] = security.decrypt(c.cred_password_enc)
         except ValueError:
             creds["password"] = None
+    if c.cred_username_enc:
+        try:
+            creds["username"] = security.decrypt(c.cred_username_enc)
+        except ValueError:
+            creds["username"] = None
     info = connection_info(cfg.protocol, cfg.transport, cfg.path, creds) if cfg else {}
     audit(db, actor.id, "client.credentials.view", "client", c.id, "{}", req.client.host if req.client else "")
     return {"username": c.username, "protocol": cfg.protocol if cfg else None,

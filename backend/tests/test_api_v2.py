@@ -231,3 +231,26 @@ def test_config_confidentiality(client):
     # either empty or only {id,name} — never protocol/path
     for c in lst:
         assert set(c.keys()) <= {"id", "name"}
+
+# ---- SSH credentials: username + password + each variant port returned directly ----
+def test_ssh_credentials_returned_directly(client):
+    h = login(client)
+    r = client.post("/api/configs/", headers=h,
+                    json={"name": "SSH PREMIUM", "protocol": "SSH", "transport": "ws", "path": "/ssh", "ports": "80,443"})
+    assert r.status_code == 200, r.text
+    cfg_id = r.json()["id"]
+    r = client.post("/api/clients/", headers=h,
+                    json={"username": "sshc@ct", "config_id": cfg_id, "days": 30, "quota_gb": 10})
+    assert r.status_code == 200, r.text
+    assert r.json()["uri"].startswith("ssh://") and ":443#CT" in r.json()["uri"]
+    cid = r.json()["id"]
+    r = client.get(f"/api/clients/{cid}/credentials", headers=h)
+    assert r.status_code == 200
+    creds = r.json()["credentials"]
+    # identifiers returned directly (username stored encrypted, decrypted on demand)
+    assert creds["username"] and creds["password"]
+    # ports of each SSH variant returned directly — per spec
+    assert creds["port_direct"] == 22
+    assert creds["port_payload"] == 80
+    assert creds["port_ws_tls"] == 443
+    assert creds["ws_path"] == "/ssh"
