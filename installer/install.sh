@@ -25,6 +25,17 @@ fail() { echo -e "\033[0;31m[CT[ERROR]\033[0m $1"; exit 1; }
 [ "$(id -u)" = 0 ] || fail "Run as root"
 cd "$(dirname "$0")/.."
 PKG_DIR="$(pwd)"
+# shellcheck source=installer/preflight.sh
+. "$PKG_DIR/installer/preflight.sh"
+
+# ── Pre-flight: ports 80/443 must be FREE before we touch nginx ─────────────
+# (real incident: a Docker container already held :80 → nginx could not start →
+# certbot failed with a misleading "DNS/firewall" message. Detect and name the
+# holder up front instead. Runs on EVERY invocation until HTTPS is configured,
+# so a re-run after the user freed the port re-checks it.)
+if ! done_ms m6_https; then
+  ct_assert_ports_free 80 443 || fail "Free the port(s) listed above, then re-run: ./installer/install.sh (it resumes right here)"
+fi
 
 # ── M1: OS ────────────────────────────────────────────────────
 if ! done_ms m1_os; then
@@ -107,10 +118,12 @@ if ! done_ms m5_services; then
   log "Milestone 5: services"
   cp -a /etc/nginx "$STATE_DIR/nginx.bak" 2>/dev/null || true
   cp -a /etc/xray "$STATE_DIR/xray.bak" 2>/dev/null || true
-  apt-get update -y
-  DEBIAN_FRONTEND=noninteractive apt-get install -y nginx dropbear stunnel4 squid \
+  export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+  apt-get update -y || fail "apt-get update failed (network / broken sources.list)"
+  apt-get install -y nginx dropbear stunnel4 squid \
     openvpn fail2ban postgresql python3 python3-pip python3-venv unzip curl jq \
-    certbot python3-certbot-nginx dnsutils iproute2
+    certbot python3-certbot-nginx dnsutils iproute2 \
+    || fail "apt-get install failed — read the apt output above, fix, re-run"
   # Python >= 3.8 required (Ubuntu 18.04 ships 3.6, Debian 10 ships 3.7 → bootstrap uv)
   PYV=$(python3 -c 'import sys; print(sys.version_info[1])' 2>/dev/null || echo 0)
   PYMAJ=$(python3 -c 'import sys; print(sys.version_info[0])' 2>/dev/null || echo 0)
@@ -126,13 +139,16 @@ if ! done_ms m5_services; then
     CT_PYTHON=python3
   fi
   echo "$CT_PYTHON" | sudo tee "$STATE_DIR/python_bin" >/dev/null
-  mkdir -p /usr/local/bin
-  unzip -o -q module/bin/Xray-linux-64.zip -d /tmp/ct-xray && install -m755 /tmp/ct-xray/xray /usr/local/bin/xray
-  tar -xzf module/bin/sing-box.tar.gz -C /tmp/ct-sb && install -m755 /tmp/ct-sb/sing-box-*/sing-box /usr/local/bin/sing-box
-  rm -rf /tmp/ct-xray /tmp/ct-sb
-  /usr/local/bin/xray version >/dev/null 2>&1 || fail "xray binary not working"
+  ct_heal_engine_binaries "$PKG_DIR" || fail "xray/sing-box binaries could not be installed from module/bin (run: bash tools/fetch-bundles.sh)"
   milestone m5_services
 fi
+
+# ── M5b: engine binaries — runs on EVERY invocation ──────────────────────────
+# Heals systems where a previous run marked m5 done while sing-box was actually
+# never installed (the old code extracted into a non-existent /tmp/ct-sb and the
+# failure was silent). Cheap when everything is already in place.
+CT_BIN_DIR=/usr/local/bin ct_heal_engine_binaries "$PKG_DIR" \
+  || fail "engine binaries xray/sing-box missing or broken and could not be repaired from module/bin"
 
 # ── M6: HTTPS (certbot, automatic renewal) ────────────────────
 if ! done_ms m6_https; then
@@ -169,7 +185,21 @@ NGINX
     sed -i '1i map $http_upgrade $connection_upgrade { default upgrade; "" close; }' /etc/nginx/sites-available/ct-panel
   fi
   nginx -t || fail "nginx config invalid before certbot — fix and re-run"
-  systemctl reload nginx
+  # nginx MUST actually be running before certbot: a bare `systemctl reload` on a
+  # dead unit prints an error and continues (that is how a foreign service on :80
+  # used to reach certbot and produce a misleading "DNS/firewall" failure).
+  if ! systemctl is-active nginx >/dev/null 2>&1; then
+    systemctl start nginx >/dev/null 2>&1 || true
+  fi
+  if ! systemctl is-active nginx >/dev/null 2>&1; then
+    echo "[CT[ERROR] nginx is NOT running and could not be started."
+    echo "  Most often this means another process holds port 80 or 443:"
+    ct_port_occupants 80
+    ct_port_occupants 443
+    echo "  Inspect: ss -ltnp 'sport = :80'   and   journalctl -u nginx -n 20"
+    fail "free the port / fix nginx, then re-run: ./installer/install.sh (it resumes at this milestone)"
+  fi
+  systemctl reload nginx || fail "nginx reload failed (journalctl -u nginx -n 20)"
   if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email 2>&1 | tee /tmp/certbot.log; then
     grep -q "Congratulations" /tmp/certbot.log || grep -qi "not yet renewed\|certificate not yet due" /tmp/certbot.log || {
       echo "--- certbot output ---"; cat /tmp/certbot.log
@@ -182,7 +212,14 @@ NGINX
     log "HTTPS OK for $DOMAIN (auto-renewal enabled)"
   else
     cat /tmp/certbot.log
-    fail "certbot failed. HTTPS is NOT installed. Common causes: DNS not propagated, port 80 blocked by firewall/cloud security group. Fix and re-run — installation resumes at this milestone."
+    # Diagnose the REAL cause instead of always blaming DNS/firewall.
+    if ! systemctl is-active nginx >/dev/null 2>&1; then
+      echo "[CT[ERROR] certbot failed because nginx cannot run — port 80/443 conflict:"
+      ct_port_occupants 80
+      ct_port_occupants 443
+      fail "free the port(s) above (stop the service/container), then re-run: ./installer/install.sh"
+    fi
+    fail "certbot failed while nginx IS running. Usual causes: DNS not pointing here, or port 80 blocked by an external firewall / cloud security group. Check: getent ahostsv4 $DOMAIN and your provider's firewall, then re-run (installation resumes at this milestone)."
   fi
 fi
 
@@ -248,7 +285,7 @@ XRAY
   python3 "$PKG_DIR/installer/nginx_wire.py" /etc/nginx/sites-available/ct-panel "$DOMAIN" \
     || fail "nginx protocol wiring failed"
   nginx -t || fail "nginx config invalid after wiring — fix and re-run"
-  systemctl reload nginx
+  systemctl reload nginx || fail "nginx reload failed after protocol wiring (journalctl -u nginx -n 20)"
 
   # 5) Verify the engines are genuinely listening (no silent failure).
   for p in 8888 8880; do
