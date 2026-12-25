@@ -26,6 +26,25 @@ def ensure_columns():
         if "connection_type" not in cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE clients ADD COLUMN connection_type VARCHAR(16)"))
+        if "node_id" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE clients ADD COLUMN node_id VARCHAR(36)"))
+
+
+def ensure_local_node():
+    """§6: the local VPS always exists as a node (real provisioning target)."""
+    from sqlalchemy.orm import Session as _S
+    from .models import Node
+    s = _S(bind=engine)
+    try:
+        n = s.query(Node).filter(Node.kind == "local").first()
+        if not n:
+            s.add(Node(name="Local VPS", host="127.0.0.1", kind="local", status="active", protocols="[]"))
+            s.commit()
+    except Exception:
+        s.rollback()
+    finally:
+        s.close()
 
 ensure_columns()
 

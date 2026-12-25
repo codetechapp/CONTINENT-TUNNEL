@@ -369,6 +369,7 @@ if ! done_ms m7_backend; then
   mkdir -p /opt/continent-tunnel
   cp -a "$PKG_DIR/backend" "$PKG_DIR/panel" /opt/continent-tunnel/ || fail "cannot copy backend/panel to /opt/continent-tunnel"
   [ -d "$PKG_DIR/terminal" ] && cp -a "$PKG_DIR/terminal" /opt/continent-tunnel/
+  [ -d "$PKG_DIR/bot" ] && cp -a "$PKG_DIR/bot" /opt/continent-tunnel/
   [ -d "$PKG_DIR/tools" ] && cp -a "$PKG_DIR/tools" /opt/continent-tunnel/
   /opt/ct-venv/bin/pip install -q -r /opt/continent-tunnel/backend/requirements.txt || fail "pip install failed"
 
@@ -441,6 +442,64 @@ BAN
   milestone m8_banner
 fi
 
+# ── M8b: Terminal console (menu/continent commands, root secret, ct-bot) ──
+if ! done_ms m8b_terminal; then
+  log "Milestone 8b: terminal console (menu + continent commands, root access, bot service)"
+  # root local secret — 0600 root; only its sha256 is given to the backend (§15)
+  if [ ! -f "$STATE_DIR/local.secret" ]; then
+    umask 077
+    openssl rand -hex 32 > "$STATE_DIR/local.secret"
+    sha256sum "$STATE_DIR/local.secret" | awk '{print $1}' > "$STATE_DIR/local.secret.hash"
+    chmod 600 "$STATE_DIR/local.secret" "$STATE_DIR/local.secret.hash"
+    umask 022
+  fi
+  # the backend service reads the hash through the environment
+  grep -q CT_LOCAL_SECRET_HASH_FILE "$STATE_DIR/backend.env" 2>/dev/null || \
+    echo "CT_LOCAL_SECRET_HASH_FILE=$STATE_DIR/local.secret.hash" >> "$STATE_DIR/backend.env"
+  # commands: menu + continent (same real console, §3.1)
+  cat > /usr/local/bin/menu <<'CMD'
+#!/usr/bin/env bash
+CT_HOME=/opt/continent-tunnel exec bash /opt/continent-tunnel/terminal/menu.sh "$@"
+CMD
+  cp /usr/local/bin/menu /usr/local/bin/continent
+  chmod 755 /usr/local/bin/menu /usr/local/bin/continent
+  # root opens the menu at login — interactive sessions ONLY, Linux protections
+  # untouched (validated 'root_only' decision). Disable: rm /etc/ct/.menu_autostart
+  touch "$STATE_DIR/.menu_autostart"
+  if ! grep -q "CT_MENU_AUTOSTART" /root/.profile 2>/dev/null; then
+    cat >> /root/.profile <<'AUTOSTART'
+# CT_MENU_AUTOSTART — CONTINENT TUNNEL console (remove /etc/ct/.menu_autostart to disable)
+if [ "$(id -u)" = "0" ] && [ -t 0 ] && [ -f /etc/ct/.menu_autostart ] && [ -z "${CT_MENU_RUNNING:-}" ]; then
+  export CT_MENU_RUNNING=1
+  /usr/local/bin/continent
+fi
+AUTOSTART
+  fi
+  # ct-bot service (installed, NOT started until configured from panel/terminal §11)
+  cat > /etc/systemd/system/ct-bot.service <<'UNIT'
+[Unit]
+Description=CONTINENT TUNNEL Telegram bot
+After=network.target continent-backend.service
+
+[Service]
+WorkingDirectory=/opt/continent-tunnel/bot
+EnvironmentFile=-/etc/ct/bot.env
+Environment=CT_API=http://127.0.0.1:8000
+ExecStart=/opt/ct-venv/bin/python /opt/continent-tunnel/bot/ppsbot.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+  /opt/ct-venv/bin/pip install -q pyTelegramBotAPI >/dev/null 2>&1 \
+    && log "Telegram bot library installed (configure the bot from the panel/terminal)" \
+    || log "WARN: pyTelegramBotAPI install failed — the bot will not start until 'pip install pyTelegramBotAPI' succeeds"
+  systemctl restart continent-backend || fail "backend restart failed after terminal setup"
+  milestone m8b_terminal
+fi
+
 # ── M9: Verify ────────────────────────────────────────────────
 log "Final verification"
 systemctl is-active continent-backend >/dev/null || fail "backend not running"
@@ -464,9 +523,24 @@ if ! python3 "$PKG_DIR/installer/xray_reality_setup.py" "$DOMAIN"; then
 fi
 log "VLESS Reality active on 443 — panel HTTPS and WS/gRPC paths preserved through the fallback"
 milestone m9_done
+
+# ── M10: required reboot, prepared and verified (§13) ────────────────────────
+touch "$STATE_DIR/install-complete" "$STATE_DIR/pending-reboot"
 echo
-echo "Installation complete."
-echo "  Panel  : https://$DOMAIN/"
-echo "  Terminal: menu"
-echo "  SSH    : direct 22 · payload 80 · WS+TLS 443 (nginx /ssh → ws-dropbear → dropbear)"
-echo "Auto Script by 🜲 PPS TECH 🜲"
+echo "╭──────────────────────────────────────────────────────────────────╮"
+echo "│                  INSTALLATION COMPLETE — 🜲 PPS TECH 🜲            │"
+echo "╰──────────────────────────────────────────────────────────────────╯"
+echo "  Panel   : https://$DOMAIN/"
+echo "  Terminal : menu  (or: continent) — root opens it automatically"
+echo "  SSH      : direct 22 · payload 80 · WS+TLS 443 (nginx /ssh → ws-dropbear → dropbear)"
+echo "  Bot      : configure from the panel (Bot Telegram) or terminal (D)"
+echo
+if [ "${1:-}" = "--no-reboot" ] || [ "${CT_NO_REBOOT:-0}" = "1" ]; then
+  echo "  ⚠ REQUIRED REBOOT postponed (--no-reboot): run 'reboot' as soon as possible."
+else
+  echo "  ⚠ A REBOOT IS REQUIRED to finish the initial installation."
+  echo "    The VPS will reboot in 1 minute. Cancel with: shutdown -c"
+  echo "    After the reboot, log in as root: the menu opens and verifies the services."
+  shutdown -r +1 "CONTINENT TUNNEL — required installation reboot"
+fi
+echo "🜲 PPS TECH 🜲"

@@ -4,12 +4,14 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from datetime import datetime, timezone, timedelta
 from ..database import get_db
-from ..models import Client, VpnConfig, User, TrafficUsage
+from ..models import Client, VpnConfig, User, TrafficUsage, Node
 from ..services.durations import check_create_duration, check_renewal
 from ..services.quotas import allocate, release
 from ..services.protocols import (generate_credentials, build_client_uri, validate_config, connection_info,
                                    validate_client_fields, ssh_connection_card)
 from ..services import xray_accounts
+from ..services.protocol_grants import protocol_allowed
+from ..services.nodes import resolve_node, protocol_available_on
 import uuid as _uuid
 from ..services import engines
 from ..services.audit import audit
@@ -35,6 +37,7 @@ class CreateClientIn(BaseModel):
     # that must not have them (owner requirement: no misplaced fields, ever).
     transport: str | None = Field(default=None, max_length=32)
     path: str | None = Field(default=None, max_length=255)
+    node_id: str | None = Field(default=None, max_length=36)
 
 class QuotaIn(BaseModel):
     quota_gb: int
@@ -73,6 +76,20 @@ def create_client(body: CreateClientIn, req: Request, actor: User = Depends(curr
     if not cfg:
         raise HTTPException(404, "Config not found")
 
+    # §5 — protocol authorization (server-side, same rule for every interface)
+    if not protocol_allowed(db, actor, cfg.protocol):
+        raise HTTPException(403, f"You are not authorized to create {cfg.protocol} clients — ask the super administrator")
+    # §6 — node authorization + protocol availability on the node
+    node, nerr = resolve_node(db, actor, body.node_id)
+    if nerr:
+        raise HTTPException(403 if "not authorized" in nerr else 400, nerr)
+    if not protocol_available_on(node, cfg.protocol):
+        raise HTTPException(400, f"Protocol {cfg.protocol} is not available on node '{node.name}'")
+    if node.kind != "local":
+        # Honest, documented limit: remote provisioning needs an agent that this
+        # build does not include — never pretend a client was created elsewhere.
+        raise HTTPException(400, f"Provisioning on external node '{node.name}' is not available in this build — "
+                                 "documented limitation (docs/LIMITATIONS.md). Create on the local VPS node.")
     if cfg.protocol == "SSH":
         return _create_ssh_client(body, cfg, req, actor, db)
     if cfg.protocol == "UDP-Custom":
@@ -104,7 +121,7 @@ def create_client(body: CreateClientIn, req: Request, actor: User = Depends(curr
     user_enc = security.encrypt(creds["username"]) if creds.get("username") else None
     c = Client(username=username, config_id=cfg.id, created_by=actor.id,
                cred_uuid=creds.get("uuid"), cred_password_enc=cred_enc,
-               cred_username_enc=user_enc,
+               cred_username_enc=user_enc, node_id=_node_id_of(db, actor, body),
                quota_bytes=quota_bytes, expires_at=datetime.now(timezone.utc) + timedelta(days=body.days))
     db.add(c)
     db.commit()
@@ -205,15 +222,19 @@ def list_clients(q: str = "", config: str = "", creator: str = "", status: str =
     for c in items:
         cfg = db.query(VpnConfig).filter(VpnConfig.id == c.config_id).first()
         creator_u = db.query(User).filter(User.id == c.created_by).first()
+        node = db.query(Node).filter(Node.id == c.node_id).first() if c.node_id else None
         used = c.used_bytes or 0
         out.append({
             "id": c.id, "username": c.username,
             "config": cfg.name if cfg else "—",
+            "protocol": cfg.protocol if cfg else "—",
+            "node": node.name if node else "Local VPS",
             "status": _effective_status(c),
             "quota_bytes": c.quota_bytes or 0, "used_bytes": used,
             "remaining_bytes": max(0, (c.quota_bytes or 0) - used),
             "expires_at": c.expires_at.isoformat() if c.expires_at else None,
             "created_by": c.created_by, "creator": creator_u.username if creator_u else "—",
+            "creator_role": creator_u.role if creator_u else None,
             "created_at": c.created_at.isoformat() if c.created_at else None,
         })
     return {"total": total, "page": page, "per": per, "items": out}
@@ -356,19 +377,64 @@ def resume_client(client_id: str, req: Request, actor: User = Depends(current_us
         out["engine"] = eng
     return out
 
+def _refund_on_delete(db: Session, actor: User, c: Client) -> int:
+    """§7 (owner requirement): on deletion before expiry, refund ONLY the
+    non-consumed part; if the client is expired, refund NOTHING. The consumed
+    part is real measured traffic — never simulated, never guessed."""
+    if actor.role == "super_admin":
+        return 0
+    if _effective_status(c) == "expired":
+        return 0
+    quota = c.quota_bytes or 0
+    consumed = min(c.used_bytes or 0, quota)
+    refund = max(0, quota - consumed)
+    if refund:
+        release(db, actor, refund)
+    return refund
+
+
 @router.delete("/{client_id}")
 def delete_client(client_id: str, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
     c = _get_client_scoped(db, actor, client_id)
     eng = _engine_action(c, db, engines.delete_ssh_user)
-    # Release quota back to creator (atomic guard against negative)
-    if actor.role != "super_admin":
-        release(db, actor, c.quota_bytes or 0)
+    refunded = _refund_on_delete(db, actor, c)
     db.delete(c); db.commit()
-    audit(db, actor.id, "client.delete", "client", client_id, "{}", req.client.host if req.client else "")
-    out = {"ok": True}
+    audit(db, actor.id, "client.delete", "client", client_id, f'{{"refunded_bytes":{refunded}}}',
+          req.client.host if req.client else "")
+    out = {"ok": True, "refunded_bytes": refunded}
     if eng is not None:
         out["engine"] = eng
     return out
+
+
+class BulkIn(BaseModel):
+    action: str = Field(max_length=16)   # suspend|resume|delete
+    ids: list[str]
+
+
+@router.post("/bulk")
+def bulk_action(body: BulkIn, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    """§9 — grouped actions with per-item REAL results (never a fake all-ok)."""
+    if body.action not in ("suspend", "resume", "delete"):
+        raise HTTPException(400, "Action must be suspend, resume or delete")
+    if not body.ids or len(body.ids) > 200:
+        raise HTTPException(400, "Provide 1-200 client ids")
+    results = []
+    for cid in body.ids:
+        try:
+            if body.action == "suspend":
+                r = suspend_client(cid, req, actor, db)
+            elif body.action == "resume":
+                r = resume_client(cid, req, actor, db)
+            else:
+                r = delete_client(cid, req, actor, db)
+            results.append({"id": cid, "ok": True, **{k: v for k, v in r.items() if k in ("engine", "refunded_bytes")}})
+        except HTTPException as e:
+            results.append({"id": cid, "ok": False, "error": e.detail})
+    done = sum(1 for r in results if r["ok"])
+    audit(db, actor.id, f"client.bulk.{body.action}", "client", "", f'{{"requested":{len(body.ids)},"done":{done}}}',
+          req.client.host if req.client else "")
+    return {"ok": done == len(results), "done": done, "total": len(results), "results": results}
 
 @router.patch("/{client_id}/quota")
 def edit_quota(client_id: str, body: QuotaIn, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -415,6 +481,11 @@ def renew(client_id: str, days: int, req: Request, actor: User = Depends(current
     return out
 
 
+def _node_id_of(db: Session, actor: User, body: CreateClientIn) -> str | None:
+    node, _ = resolve_node(db, actor, body.node_id)
+    return node.id if node else None
+
+
 def _validated_common(body: CreateClientIn, actor: User, db: Session, username: str, protocol: str):
     """Shared checks for the validated flows: duration, quota, panel duplicate."""
     try:
@@ -438,10 +509,10 @@ def _allocate_or_400(db: Session, actor: User, quota_bytes: int):
 
 
 def _store_client(db: Session, actor: User, cfg: VpnConfig, username: str, password: str | None,
-                  quota_bytes: int, days: int, connection_type: str | None = None):
+                  quota_bytes: int, days: int, connection_type: str | None = None, node_id: str | None = None):
     c = Client(username=username, config_id=cfg.id, created_by=actor.id,
                cred_password_enc=security.encrypt(password) if password else None,
-               cred_username_enc=None, connection_type=connection_type,
+               cred_username_enc=None, connection_type=connection_type, node_id=node_id,
                quota_bytes=quota_bytes,
                expires_at=datetime.now(timezone.utc) + timedelta(days=days))
     try:
@@ -474,7 +545,7 @@ def _create_udp_custom_client(body: CreateClientIn, cfg: VpnConfig, req: Request
             release(db, actor, quota_bytes)
         raise HTTPException(400, f"UDP-Custom account engine: {detail} — client NOT created, quota released")
     svc_ok, svc_detail = engines.udp_custom_service_status()
-    c = _store_client(db, actor, cfg, username, password, quota_bytes, body.days)
+    c = _store_client(db, actor, cfg, username, password, quota_bytes, body.days, node_id=_node_id_of(db, actor, body))
     if not c:
         engines.delete_ssh_user(username)
         if actor.role != "super_admin" and quota_bytes:
@@ -523,7 +594,7 @@ def _create_zivpn_client(body: CreateClientIn, cfg: VpnConfig, req: Request, act
         if actor.role != "super_admin" and quota_bytes:
             release(db, actor, quota_bytes)
         raise HTTPException(400, f"ZiVPN engine: {detail} — client NOT created, quota released")
-    c = _store_client(db, actor, cfg, username, password, quota_bytes, body.days)
+    c = _store_client(db, actor, cfg, username, password, quota_bytes, body.days, node_id=_node_id_of(db, actor, body))
     if not c:
         engines.delete_zivpn_user(username, password)
         if actor.role != "super_admin" and quota_bytes:
@@ -574,7 +645,7 @@ def _create_xray_client(body: CreateClientIn, cfg: VpnConfig, req: Request, acto
             release(db, actor, quota_bytes)
         raise HTTPException(400, f"Xray engine: {detail} — client NOT created, quota released")
     ctype = transport if transport == "reality" else None
-    c = _store_client(db, actor, cfg, username, secret, quota_bytes, body.days, connection_type=ctype)
+    c = _store_client(db, actor, cfg, username, secret, quota_bytes, body.days, connection_type=ctype, node_id=_node_id_of(db, actor, body))
     if c and cfg.protocol in ("VLESS", "VMess"):
         c.cred_uuid = secret          # UUID stored as uuid (Trojan keeps a password)
         c.cred_password_enc = None

@@ -19,3 +19,35 @@ Updated 2026-12-25 by real-binary testing (the bundled engines were actually exe
 
 ## E2E test harness
 - `CT_ENGINE_MOCK=1` enables an engine boundary mock **for the E2E smoke test only**, and is doubly locked: it refuses to activate unless the database is **sqlite** (production uses PostgreSQL) and the installer never sets it. On a real VPS nothing is ever simulated.
+
+## Nodes (§6)
+- The node registry, per-user node authorization and per-node protocol
+  availability are fully implemented and server-enforced.
+- **Provisioning on an EXTERNAL node is honestly refused in this build**
+  (clear 400 message). It requires a remote agent that does not exist yet —
+  registered, authorizable and visible, but never pretended operational.
+
+## Protocol authorization (§5)
+- No explicit list = documented legacy full access (accounts created before
+  the feature). Saving an explicit list restricts the user server-side in
+  EVERY interface (panel, terminal, bot — same API).
+
+## Telegram bot (§11)
+- The bot logic is complete (guided creation, actions, per-admin mapping to
+  panel accounts, same quotas/anti-duplicates through the backend gateway).
+- **The live Telegram round-trip can only be verified on the real VPS** with a
+  real bot token and outbound network to api.telegram.org — the panel's
+  "Test Telegram API" button performs that real call and reports honestly.
+  Automated tests cover the gateway (auth, mapping, quotas, duplicates) with
+  a fake token; nothing about the Telegram cloud API is simulated.
+
+## Terminal root access (validated 'root_only')
+- root opens the console through a local secret (/etc/ct/local.secret, 0600)
+  mapped to the super-admin account, from 127.0.0.1 only. Linux protections
+  (PAM, PermitRootLogin, sudo) are never modified. Additional system users
+  can be authorized later by the super admin (not in this build).
+
+## Installation reboot (§13)
+- The initial installation schedules a REQUIRED reboot (shutdown -r +1,
+  cancellable with --no-reboot / CT_NO_REBOOT=1) and the terminal menu
+  verifies every service on the first root login after it (real checks).
