@@ -3,7 +3,7 @@ Description=WebSocket Dropbear
 After=network.target
 
 [Service]
-ExecStart=/usr/bin/python3 /usr/local/bin/ws-dropbear 8880
+ExecStart=/usr/bin/python3 /usr/local/bin/ws-dropbear 8880 127.0.0.1
 Restart=on-failure
 User=root
 WorkingDirectory=/usr/local/bin
