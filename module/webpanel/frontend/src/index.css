@@ -1,0 +1,170 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Continent Tunnel — professional dark navy theme.
+   Flat, no glass/blur, no glow/pulse animations. Inspired by
+   Telegram's dark mode and Cloudflare's dashboard: calm blues,
+   sharp borders, minimal motion. */
+
+@layer base {
+  :root {
+    --background: 220 22% 8%;
+    --foreground: 210 20% 92%;
+
+    --card: 220 20% 11%;
+    --card-foreground: 210 20% 92%;
+
+    --popover: 220 20% 11%;
+    --popover-foreground: 210 20% 92%;
+
+    --primary: 206 90% 52%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 220 16% 16%;
+    --secondary-foreground: 210 20% 82%;
+
+    --muted: 220 16% 14%;
+    --muted-foreground: 215 12% 58%;
+
+    --accent: 206 90% 52%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 4 70% 50%;
+    --destructive-foreground: 210 40% 98%;
+
+    --success: 142 60% 42%;
+    --success-foreground: 210 40% 98%;
+
+    --warning: 38 85% 48%;
+    --warning-foreground: 220 22% 8%;
+
+    --border: 220 15% 20%;
+    --input: 220 15% 20%;
+    --ring: 206 90% 52%;
+
+    --radius: 0.5rem;
+
+    --sidebar-background: 220 24% 7%;
+    --sidebar-foreground: 210 15% 75%;
+    --sidebar-primary: 206 90% 52%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 220 16% 15%;
+    --sidebar-accent-foreground: 210 20% 92%;
+    --sidebar-border: 220 15% 18%;
+    --sidebar-ring: 206 90% 52%;
+
+    --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
+    font-weight: 400;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground));
+  }
+}
+
+/* Flat, professional building blocks (no blur, no glow, no motion). */
+@layer components {
+  .glass-card {
+    @apply rounded-lg border border-border bg-card;
+  }
+
+  .glass-card-hover {
+    @apply glass-card transition-colors duration-150;
+  }
+  .glass-card-hover:hover {
+    border-color: hsl(var(--primary) / 0.4);
+  }
+
+  .text-gradient-primary {
+    color: hsl(var(--primary));
+  }
+
+  .bg-gradient-primary {
+    background: hsl(var(--primary));
+  }
+
+  .config-block {
+    @apply font-mono text-sm leading-relaxed p-4 rounded-md border border-border bg-background;
+    color: hsl(var(--primary));
+  }
+
+  .stat-value {
+    @apply text-3xl font-semibold tracking-tight;
+    font-family: var(--font-display);
+  }
+
+  .protocol-badge {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium border;
+  }
+
+  .input-dark {
+    @apply bg-background border border-border rounded-md px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-colors duration-150;
+  }
+
+  .btn-primary {
+    background: hsl(var(--primary));
+    @apply text-primary-foreground font-medium py-2.5 px-5 rounded-md transition-colors duration-150 hover:brightness-95 active:brightness-90;
+  }
+
+  .btn-ghost {
+    @apply bg-transparent text-muted-foreground hover:text-foreground hover:bg-secondary px-4 py-2 rounded-md transition-colors duration-150;
+  }
+
+  .btn-outline {
+    @apply border border-border text-foreground hover:bg-secondary px-4 py-2 rounded-md transition-colors duration-150 font-medium;
+  }
+
+  .sidebar-link {
+    @apply flex items-center gap-3 px-3 py-2 rounded-md text-sm text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors duration-150;
+  }
+
+  .sidebar-link-active {
+    @apply sidebar-link text-primary-foreground;
+    background: hsl(var(--primary));
+  }
+
+  /* Kept for compatibility with existing className references; no
+     visual glow effect anymore, just a static 1px border on hover. */
+  .katashie-glow {
+    position: relative;
+  }
+  .katashie-glow:hover {
+    outline: 1px solid hsl(var(--primary) / 0.4);
+  }
+
+  /* Motion classes kept as no-ops so existing className props don't
+     break the build; they no longer animate (per design direction:
+     no spinning/pulsing/floating chrome). */
+  .animate-float,
+  .animate-glow-pulse,
+  .animate-gradient-shift {
+    animation: none;
+  }
+}
