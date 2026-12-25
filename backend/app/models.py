@@ -87,6 +87,19 @@ class BotSettings(Base):
     secret_hash = Column(String(128), nullable=True)  # sha256 of the bot service secret
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
+class BotUser(Base):
+    """§8.2 — a Telegram user who started the bot, recorded ONCE (tg_id is the
+    primary key, so duplicate/simultaneous /start events cannot create two
+    rows or two notifications). Drives the one-time 'new user' notification
+    and the super admin's list of bot users."""
+    __tablename__ = "bot_users"
+    tg_id = Column(BigInteger, primary_key=True)            # Telegram user id
+    username = Column(String(128), default="")              # @username if any
+    first_name = Column(String(128), default="")            # display name
+    first_seen_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    authorized = Column(Boolean, default=False)
+
 class BotAccessRequest(Base):
     """§2.1 — a Telegram user without authorization asks to join the service.
     The super admin sees the request (with the sender's Telegram id), and can

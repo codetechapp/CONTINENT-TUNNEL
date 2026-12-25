@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import User, Client, VpnConfig, BotAccessRequest, Assignment
+from ..models import User, Client, VpnConfig, BotAccessRequest, BotUser, Assignment
 from datetime import datetime, timezone
 from .. import security
 from ..services.audit import audit
@@ -30,6 +30,7 @@ from ..services.protocol_grants import allowed_protocols
 from ..services.quotas import remaining_bytes
 from ..services.systeminfo import tail_log
 from ..config import get_settings
+from ..errors import safe_http_error, safe_error_payload, is_local_terminal_request
 from .users import current_user
 
 router = APIRouter()
@@ -127,32 +128,49 @@ def bot_service(action: str, req: Request, actor: User = Depends(current_user), 
 
 
 @router.get("/status")
-def bot_status(actor: User = Depends(current_user), db: Session = Depends(get_db)):
+def bot_status(req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
     if actor.role != "super_admin":
         raise HTTPException(403, "Super admin only")
     s = get_bot_settings(db)
+    status_extra = {}
     try:
         r = subprocess.run(["systemctl", "is-active", "ct-bot"], capture_output=True, text=True, timeout=5)
-        service = r.stdout.strip() or "unknown"
+        raw_status = r.stdout.strip()
+        known = {"active", "inactive", "failed", "activating", "deactivating", "unknown"}
+        if not raw_status and r.returncode == 0:
+            service = "unknown"
+        elif raw_status in known:  # nonzero is normal for inactive/failed units
+            service = raw_status
+        else:
+            safe = safe_error_payload("unexpected", "Bot service status is unavailable.",
+                                      r.stderr or raw_status or "unknown status", req)
+            service = "unavailable"
+            status_extra = {"service_error": safe["error"], "error_code": safe["error_code"],
+                            "incident_id": safe["incident_id"]}
     except FileNotFoundError:
-        service = "unavailable on this host"
+        service = "unavailable"
     return {"enabled": bool(s.enabled), "has_token": bool(s.token_enc),
             "secret_configured": bool(s.secret_hash), "service": service,
-            "admins": bot_admins(s)}
+            "admins": bot_admins(s), **status_extra}
 
 
 @router.get("/logs")
-def bot_logs(actor: User = Depends(current_user)):
+def bot_logs(req: Request, actor: User = Depends(current_user)):
     if actor.role != "super_admin":
         raise HTTPException(403, "Super admin only")
     r = tail_log("ct-bot", 80)
+    if not is_local_terminal_request(req):
+        raise safe_http_error(403, "permission",
+            "Raw service logs are available only in the VPS terminal.",
+            r.get("log") or r.get("error") or "log unavailable", req)
     if not r["ok"]:
+        # The terminal is directly connected to the VPS and may show details.
         raise HTTPException(400, f"Logs unavailable: {r['error']}")
     return {"log": r["log"]}
 
 
 @router.post("/test")
-def bot_test(actor: User = Depends(current_user), db: Session = Depends(get_db)):
+def bot_test(req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
     """REAL Telegram API call (getMe) with the stored token — honest result."""
     if actor.role != "super_admin":
         raise HTTPException(403, "Super admin only")
@@ -169,9 +187,9 @@ def bot_test(actor: User = Depends(current_user), db: Session = Depends(get_db))
         if data.get("ok"):
             return {"ok": True, "bot": {"username": data["result"].get("username"),
                                         "name": data["result"].get("first_name")}}
-        return {"ok": False, "error": f"Telegram API answered: {data}"}
+        return safe_error_payload("unexpected", "The Telegram API test failed.", data, req)
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": f"Telegram API unreachable from this host: {str(e)[:200]}"}
+        return safe_error_payload("unexpected", "The Telegram API could not be reached.", e, req)
 
 
 @router.get("/token")
@@ -213,6 +231,9 @@ def bot_action(body: BotActionIn, req: Request, db: Session = Depends(get_db)):
     ip = req.client.host if req.client else ""
 
     # §2.1 — access requests work BEFORE the telegram id is mapped to an account
+    if body.action == "register_start":
+        # §8.2 — record the FIRST start of this telegram user, once only
+        return _register_start(body.tg_id, p, db)
     if body.action in PRE_AUTH_ACTIONS:
         return _access_request_action(body.action, body.tg_id, p, db, ip)
 
@@ -292,6 +313,17 @@ def bot_action(body: BotActionIn, req: Request, db: Session = Depends(get_db)):
                 "remaining_bytes": max(0, (c.quota_bytes or 0) - (c.used_bytes or 0)),
                 "expires_at": c.expires_at.isoformat() if c.expires_at else None,
                 "created_at": c.created_at.isoformat() if c.created_at else None}
+
+    if body.action == "bot_users":
+        if actor.role != "super_admin":
+            raise HTTPException(403, "Super admin only")
+        rows = db.query(BotUser).order_by(BotUser.first_seen_at.desc()).limit(200).all()
+        mapping = {int(a["tg_id"]): a.get("username") for a in bot_admins(get_bot_settings(db))
+                   if a.get("tg_id") is not None}
+        return {"items": [{"tg_id": r.tg_id, "username": r.username, "first_name": r.first_name,
+                           "first_seen_at": r.first_seen_at.isoformat() if r.first_seen_at else None,
+                           "authorized": bool(mapping.get(r.tg_id)) or bool(r.authorized),
+                           "account": mapping.get(r.tg_id)} for r in rows]}
 
     if body.action == "access_requests":
         if actor.role != "super_admin":
@@ -417,6 +449,40 @@ def _permissions(db: Session, actor: User) -> dict:
             "can_view_users": actor.role != "client",
             "can_create_clients": bool(cfgs) and bool(protos),
             "config_count": len(cfgs), "protocols": protos}
+
+
+def _register_start(tg_id: int, p: dict, db: Session):
+    """Idempotent first-start registration. The tg_id PRIMARY KEY plus the
+    IntegrityError fallback guarantee ONE row and ONE notification per user,
+    even with simultaneous /start events or a bot restart."""
+    from sqlalchemy.exc import IntegrityError
+    tg = int(tg_id)
+    username = str(p.get("username", "") or "")[:128]
+    first_name = str(p.get("first_name", "") or "")[:128]
+    u = db.query(BotUser).filter(BotUser.tg_id == tg).first()
+    is_new = u is None
+    if is_new:
+        u = BotUser(tg_id=tg, username=username, first_name=first_name)
+        db.add(u)
+    else:
+        u.username = username or u.username
+        u.first_name = first_name or u.first_name
+        u.last_seen_at = datetime.now(timezone.utc)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # simultaneous registration: the other transaction won
+        u = db.query(BotUser).filter(BotUser.tg_id == tg).first()
+        is_new = False
+    actor = actor_for_tg(db, tg)
+    if u is not None and bool(u.authorized) != (actor is not None):
+        u.authorized = actor is not None
+        db.commit()
+    return {"ok": True, "is_new": is_new, "authorized": actor is not None,
+            "notify": super_admin_tg_ids(db) if is_new else [],
+            "user": {"tg_id": tg, "username": u.username if u else username,
+                     "first_name": u.first_name if u else first_name,
+                     "first_seen_at": u.first_seen_at.isoformat() if u and u.first_seen_at else None}}
 
 
 def _access_request_action(action: str, tg_id: int, p: dict, db: Session, ip: str):

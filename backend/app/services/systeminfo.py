@@ -11,6 +11,8 @@ import ssl
 import subprocess
 from datetime import datetime, timezone
 
+from ..errors import safe_error_payload
+
 VERSION = "2.2.0"
 
 # services the platform manages (real unit names on the VPS)
@@ -29,9 +31,20 @@ def _run(cmd: list, timeout: int = 5) -> tuple:
 
 def service_status(name: str) -> dict:
     ok, out = _run(["systemctl", "is-active", name])
-    if "not available" in out:
-        return {"name": name, "status": "unavailable", "detail": out}
-    return {"name": name, "status": out if out else "unknown"}
+    known = {"active", "inactive", "failed", "activating", "deactivating", "unknown"}
+    if not out:
+        return {"name": name, "status": "unknown"}
+    if out in known:  # systemctl uses a nonzero code for some valid states
+        return {"name": name, "status": out}
+    if "not available" in out or "command not" in out:
+        # Expected development-host limitation, not an incident to spam logs.
+        return {"name": name, "status": "unavailable",
+                "detail": "Service status is unavailable on this host"}
+    # Do not forward systemctl error text or an unknown raw status to a web
+    # interface. The terminal can still use tail_log for private diagnostics.
+    safe = safe_error_payload("unexpected", "Service status is unavailable.", out)
+    return {"name": name, "status": "unavailable", "detail": safe["error"],
+            "error_code": safe["error_code"], "incident_id": safe["incident_id"]}
 
 
 def services_status() -> list:
@@ -83,7 +96,9 @@ def disk_usage() -> dict:
         return {"total_gb": round(u.total / 1024**3, 1), "used_gb": round(u.used / 1024**3, 1),
                 "free_gb": round(u.free / 1024**3, 1)}
     except OSError as e:
-        return {"error": str(e)}
+        safe = safe_error_payload("unexpected", "Disk usage is unavailable.", e)
+        return {"error": safe["error"], "error_code": safe["error_code"],
+                "incident_id": safe["incident_id"]}
 
 
 def uptime_str() -> str:
@@ -106,7 +121,10 @@ def dns_check(domain: str) -> dict:
         result["addresses"] = sorted({i[4][0] for i in infos if i[4][0]})
         result["resolves"] = bool(result["addresses"])
     except socket.gaierror as e:
-        result["error"] = f"DNS resolution failed: {e}"
+        safe = safe_error_payload("dns", "DNS resolution failed.", e)
+        result["error"] = safe["error"]
+        result["error_code"] = safe["error_code"]
+        result["incident_id"] = safe["incident_id"]
         return result
     # server public IP: cached file written by the installer, else outgoing socket trick (local, no external service)
     ip = None
@@ -139,7 +157,9 @@ def cert_info(domain: str) -> dict:
         return {"valid": True, "issuer": dict(x[0] for x in cert.get("issuer", ())).get("organizationName", "?"),
                 "expires_at": expires.isoformat(), "days_left": days}
     except Exception as e:  # noqa: BLE001
-        return {"valid": False, "error": f"{e}"}
+        safe = safe_error_payload("tls", "The TLS certificate could not be checked.", e)
+        return {"valid": False, "error": safe["error"],
+                "error_code": safe["error_code"], "incident_id": safe["incident_id"]}
 
 
 def tail_log(unit: str, lines: int = 50) -> dict:

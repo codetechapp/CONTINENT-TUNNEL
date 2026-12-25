@@ -42,8 +42,8 @@ except Exception:
     print("")
 PYEOF
 }
-api_get()  { curl -s -H "Authorization: Bearer $CT_TOKEN" "$API$1"; }
-api_send() { local m="$1" p="$2" b="${3:-{\}}"; curl -s -X "$m" -H "Authorization: Bearer $CT_TOKEN" -H 'Content-Type: application/json' -d "$b" "$API$p"; }
+api_get()  { curl -s -H "Authorization: Bearer $CT_TOKEN" -H "X-CT-Terminal: 1" "$API$1"; }
+api_send() { local m="$1" p="$2" b="${3:-{\}}"; curl -s -X "$m" -H "Authorization: Bearer $CT_TOKEN" -H "X-CT-Terminal: 1" -H 'Content-Type: application/json' -d "$b" "$API$p"; }
 pause()    { echo; read -rp "  ⏎ " _; }
 valid()    { [ -n "$CT_TOKEN" ] && [ -n "$ME_USER" ]; }
 

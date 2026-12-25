@@ -32,7 +32,8 @@ if "change-me" in _s.database_url or _s.jwt_secret.startswith("change-me"):
         "DEVELOPMENT DEFAULT SECRETS IN USE — set CT_DATABASE_URL / CT_SECRET_KEY / "
         "CT_JWT_SECRET (the installer writes them to /etc/ct/backend.env). "
         "Never expose this instance publicly with default secrets.")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["X-Incident-Id", "X-Error-Code"])
 register_error_handlers(app)
 
 @app.get("/health")

@@ -7,6 +7,7 @@ from ..database import get_db
 from ..models import VpnConfig, Assignment, User
 from ..services.protocols import validate_config, MATRIX
 from ..services.audit import audit
+from ..errors import safe_http_error
 from ..validation import check_name, check_path, check_ports, ValidationError
 from .users import current_user
 
@@ -65,7 +66,9 @@ def update_config(config_id: str, body: UpdateConfigIn, req: Request,
         ok_ep, ep_detail, _port, _deferred = endpoints.ensure_endpoint(
             cfg.protocol, transport, path, domain=get_settings().panel_domain or None)
         if not ok_ep:
-            raise HTTPException(400, f"Endpoint provisioning failed — configuration NOT modified: {ep_detail}")
+            raise safe_http_error(400, "configuration",
+                "The external endpoint could not be provisioned — the configuration was not modified.",
+                ep_detail, req)
         notes.append(ep_detail)
     old = {"transport": cfg.transport, "path": cfg.path, "ports": cfg.ports}
     cfg.transport, cfg.path, cfg.ports = transport, path, ports

@@ -54,14 +54,14 @@ en:{
   auditLog:'Audit log', services:'Services', uptime:'Uptime', disk:'Disk',
   engines:'Engines on this VPS', installed:'installed', notInstalled:'not installed',
   unknown:'unknown', refresh:'Refresh', domain:'Domain', port:'Port',
-  panelAddress:'Panel address', applyHonest:'Apply (executed steps are listed, nothing simulated)',
+  panelAddress:'Panel address', applyHonest:'Apply (executed steps are listed, nothing simulated)', settingsSavedSafe:'The panel settings were saved. Any VPS/DNS/TLS step remains manual; technical commands are not shown here.', manualVpsSteps:'Complete the remaining DNS and TLS steps on the VPS using the private installation guide.',
   done:'Done', manualSteps:'Remaining manual steps', dnsCheck:'DNS check',
   certificate:'TLS certificate', resolves:'Resolves', pointsHere:'Points to this VPS',
   valid:'Valid', daysLeft:'days left', notAvailable:'unavailable here',
   botToken:'Bot token (from @BotFather)', botAdmins:'Authorized Telegram admins',
   tgId:'Telegram ID', mappedAccount:'Panel account', addAdmin:'Add admin',
   initSecret:'Initialize / rotate service secret', start:'Start', stop:'Stop',
-  restart:'Restart', testApi:'Test Telegram API', logs:'Logs', botStatus:'Bot status',
+  restart:'Restart', testApi:'Test Telegram API', logs:'Logs', logsPrivate:'Raw service logs are available only in the VPS terminal. No technical log is displayed here.', botStatus:'Bot status',
   enabled:'Enabled', disabled:'Disabled', secretOnce:'Shown once — copy it now:',
   name:'Name', host:'Host', kind:'Kind', protocolsOnNode:'Protocols on this node',
   allProtocols:'All protocols', assignToUser:'Assign to a user', assigned:'Assigned',
@@ -98,7 +98,7 @@ en:{
   botGuideTitle:'Setup guide — follow the order, it takes 2 minutes',
   botGuideSteps:'1) In Telegram, open @BotFather → send /newbot → copy the token.\n2) Paste the token below and press Save — THE TOKEN COMES FIRST.\n3) Press Start. The service secret was already configured by the installer (the “Initialize” button is only for rotating it).\n4) Get your numeric id from @userinfobot, then add it below in “Authorized Telegram admins” with your panel account — THE IDS COME AFTER THE TOKEN.\n5) Open your bot in Telegram → send /start. Done.',
   botTokenFirst:'Step 1 — bot token (from @BotFather). Paste it and Save first.',
-  pathHint:'Optional, must start with / (ws/xhttp only)', sni:'SNI (optional)',
+  pathHint:'Optional, must start with / (ws/xhttp only)', pathConfigHint:'Provided automatically by the configuration — only the super admin can change it.', sni:'SNI (optional)',
   cfgPathHint:'ONE PATH per configuration — any custom value (/vpn, /ws, /…) or empty. Used automatically when creating clients from this configuration.',
   security:'Security', tls:'TLS (443)', none:'None (80)',
   noPathForGrpc:'gRPC has no PATH — the service name is fixed by the engine.',
@@ -108,7 +108,7 @@ en:{
   clientPage:'Client', backToList:'Back to clients',
   effectiveStatus:'Status', createdAt:'Created', expiresAt:'Expires',
   remainingOf:'remaining of', viewCreds:'Connection info',
-  engineAnswer:'Engine answer',
+  engineAnswer:'Engine answer', engineSafeDone:'Engine operation completed; technical output is available only in the VPS terminal.',
   securityInfo:'Progressive anti brute-force, daily reset (Africa/Douala). JWT sessions, server-side revocation, bcrypt-hashed panel passwords, encrypted VPN credentials, full audit log.',
 },
 fr:{
@@ -146,14 +146,14 @@ fr:{
   auditLog:'Journal d’audit', services:'Services', uptime:'Uptime', disk:'Disque',
   engines:'Moteurs sur ce VPS', installed:'installé', notInstalled:'non installé',
   unknown:'inconnu', refresh:'Rafraîchir', domain:'Domaine', port:'Port',
-  panelAddress:'Adresse du panel', applyHonest:'Appliquer (les étapes exécutées sont listées, rien n’est simulé)',
+  panelAddress:'Adresse du panel', applyHonest:'Appliquer (les étapes exécutées sont listées, rien n’est simulé)', settingsSavedSafe:'Les paramètres du panel ont été enregistrés. Les étapes VPS/DNS/TLS restent manuelles ; les commandes techniques ne sont pas affichées ici.', manualVpsSteps:'Terminez les étapes DNS et TLS sur le VPS avec le guide d’installation privé.',
   done:'Exécuté', manualSteps:'Étapes manuelles restantes', dnsCheck:'Vérification DNS',
   certificate:'Certificat TLS', resolves:'Résout', pointsHere:'Pointe vers ce VPS',
   valid:'Valide', daysLeft:'jours restants', notAvailable:'indisponible ici',
   botToken:'Token du bot (via @BotFather)', botAdmins:'Admins Telegram autorisés',
   tgId:'ID Telegram', mappedAccount:'Compte panel', addAdmin:'Ajouter un admin',
   initSecret:'Initialiser / régénérer le secret de service', start:'Démarrer', stop:'Arrêter',
-  restart:'Redémarrer', testApi:"Tester l'API Telegram", logs:'Journaux', botStatus:'État du bot',
+  restart:'Redémarrer', testApi:"Tester l'API Telegram", logs:'Journaux', logsPrivate:'Les journaux techniques bruts sont disponibles uniquement dans le terminal du VPS. Aucun journal technique n’est affiché ici.', botStatus:'État du bot',
   enabled:'Activé', disabled:'Désactivé', secretOnce:'Affiché une seule fois — copiez-le maintenant :',
   name:'Nom', host:'Hôte', kind:'Type', protocolsOnNode:'Protocoles sur ce nœud',
   allProtocols:'Tous les protocoles', assignToUser:'Autoriser pour un utilisateur', assigned:'Autorisés',
@@ -190,7 +190,7 @@ fr:{
   botGuideTitle:'Guide d’installation — suis l’ordre, c’est fait en 2 minutes',
   botGuideSteps:'1) Dans Telegram, ouvre @BotFather → envoie /newbot → copie le token.\n2) Colle le token ci-dessous et clique Enregistrer — LE TOKEN D’ABORD.\n3) Clique Démarrer. Le secret de service est DÉJÀ configuré par l’installation (le bouton « Initialiser » ne sert qu’à le changer).\n4) Récupère ton ID numérique avec @userinfobot, puis ajoute-le dans « Admins Telegram autorisés » avec ton compte panel — LES IDS VIENNENT APRÈS LE TOKEN.\n5) Ouvre ton bot dans Telegram → envoie /start. C’est fini.',
   botTokenFirst:'Étape 1 — token du bot (via @BotFather). Colle-le et enregistre d’abord.',
-  pathHint:'Optionnel, doit commencer par / (ws/xhttp uniquement)', sni:'SNI (optionnel)',
+  pathHint:'Optionnel, doit commencer par / (ws/xhttp uniquement)', pathConfigHint:'Fourni automatiquement par la configuration — seul le super admin peut le modifier.', sni:'SNI (optionnel)',
   cfgPathHint:'UN SEUL PATH par configuration — toute valeur (/vpn, /ws, /…) ou vide. Utilisé automatiquement à la création des clients depuis cette configuration.',
   security:'Sécurité', tls:'TLS (443)', none:'Aucun (80)',
   noPathForGrpc:"gRPC n'a pas de PATH — le nom de service est fixé par le moteur.",
@@ -200,7 +200,7 @@ fr:{
   clientPage:'Client', backToList:'Retour aux clients',
   effectiveStatus:'Statut', createdAt:'Créé le', expiresAt:'Expire le',
   remainingOf:'restant sur', viewCreds:'Infos de connexion',
-  engineAnswer:'Réponse du moteur',
+  engineAnswer:'Réponse du moteur', engineSafeDone:'Opération moteur terminée ; la sortie technique est disponible uniquement dans le terminal du VPS.',
   securityInfo:'Anti force brute progressif, reset quotidien (Africa/Douala). Sessions JWT, révocation côté serveur, mots de passe panel hachés bcrypt, identifiants VPN chiffrés, journal d’audit complet.',
 }};
 let LANG = localStorage.getItem('ct_lang') || 'en';
@@ -222,8 +222,57 @@ async function api(method, path, body){
   });
   if(res.status === 401){ SESSION_EXPIRED = true; doLogoutLocal(); throw new Error(t('error') + ' 401'); }
   const data = await res.json().catch(()=>({}));
-  if(!res.ok){ const e = new Error(data.detail || data.error || res.statusText); e.status = res.status; throw e; }
+  if(!res.ok){
+    const code = res.headers.get('X-Error-Code') || data.error_code;
+    const inc = res.headers.get('X-Incident-Id') || data.incident_id;
+    const raw = (typeof data.detail === 'string' ? data.detail : data.detail?.message) || data.error || res.statusText;
+    const e = new Error(localizedError(code, raw, inc)); e.status = res.status; e.data = data; e.code = code; e.incident = inc;
+    throw e;
+  }
   return data;
+}
+
+// Never echo raw technical details into the panel: paths, commands, SQL,
+// systemd output and tracebacks stay in the private backend logs. Known error
+// categories are translated; the incident reference allows support lookup.
+const ERR_LOCAL = {
+  en: {
+    unexpected: 'An unexpected error occurred. The operation was not completed.',
+    database: 'A database error occurred. The operation was not completed. Try again.',
+    protocol: 'The engine could not complete this operation. Nothing was created or changed.',
+    configuration: 'The external service configuration could not be applied. No changes were kept.',
+    quota: 'Not enough quota for this operation.',
+    permission: 'You are not allowed to perform this operation.',
+    validation: 'The provided information is invalid. Please check it and try again.',
+    dns: 'DNS resolution failed. Check the domain configuration on the VPS.',
+    tls: 'The TLS certificate could not be checked.',
+  },
+  fr: {
+    unexpected: "Une erreur est survenue pendant le traitement de votre demande. L’opération n’a pas pu être terminée.",
+    database: "Une erreur de base de données est survenue. L’opération n’a pas pu être terminée. Réessayez.",
+    protocol: "Le service du protocole n’a pas pu effectuer l’opération. Rien n’a été créé ou modifié.",
+    configuration: "La configuration du service externe n’a pas pu être appliquée. Aucune modification n’a été conservée.",
+    quota: "Quota insuffisant pour effectuer cette opération.",
+    permission: "Vous n’êtes pas autorisé à effectuer cette opération.",
+    validation: "Les informations fournies sont invalides. Vérifiez-les et réessayez.",
+    dns: "La résolution DNS a échoué. Vérifiez la configuration du domaine sur le VPS.",
+    tls: "Le certificat TLS n’a pas pu être vérifié.",
+  },
+};
+function localizedError(code, raw, inc){
+  const table = ERR_LOCAL[LANG] || ERR_LOCAL.en;
+  const suffix = inc ? ` (incident ${inc})` : '';
+  if(code && table[code]) return table[code] + suffix;
+  const s = String(raw || '');
+  if(/traceback|File "|line [0-9]+, in|SQL|sqlite|\/etc\/|\/home\/|\/root\/|systemctl|journalctl|nginx:|[A-Za-z]:\\/i.test(s)) {
+    return table.unexpected + suffix;
+  }
+  return s + suffix;
+}
+function safeEngineDetail(value){
+  const s = String(value || '');
+  if(s.startsWith('engine_warning')) return localizedError(null, s, null);
+  return t('engineSafeDone');
 }
 function doLogoutLocal(){ TOKEN=''; ME=null; localStorage.removeItem('ct_token'); PAGE='login'; }
 
@@ -247,8 +296,13 @@ function openModal(title, bodyHTML, footerHTML){
   $('#modal-close').onclick = closeModal;
   const c = $('#modal-cancel'); if(c) c.onclick = closeModal;
   $('#backdrop').addEventListener('click', e=>{ if(e.target.id==='backdrop') closeModal(); });
+  document.addEventListener('keydown', modalEscapeHandler);
 }
-function closeModal(){ $('#modal-root').innerHTML=''; }
+function modalEscapeHandler(e){ if(e.key==='Escape') closeModal(); }
+function closeModal(){
+  $('#modal-root').innerHTML='';
+  document.removeEventListener('keydown', modalEscapeHandler);
+}
 function confirmModal(title, message, onYes){
   openModal(title, `<p>${esc(message)}</p>`,
     `<button class="btn" id="cf-no">${t('no')}</button><button class="btn danger" id="cf-yes">${t('yes')}</button>`);
@@ -679,7 +733,7 @@ function pageBot(){
       <dt>${t('status')}</dt><dd><span class="badge ${b.enabled?'green':'red'}">${b.enabled?t('enabled'):t('disabled')}</span></dd>
       <dt>Token</dt><dd>${b.has_token?'✓':'—'}</dd>
       <dt>Secret</dt><dd>${b.secret_configured?'✓':'—'}</dd>
-      <dt>Service</dt><dd>${esc(b.service||'—')}</dd>
+      <dt>Service</dt><dd>${b.service_error?esc(localizedError(b.error_code,b.service_error,b.incident_id)):esc(b.service||'—')}</dd>
     </dl>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
       <button class="btn small success" id="bot-start">${t('start')}</button>
@@ -783,9 +837,9 @@ function pageDomain(){
       <button class="btn" id="dc-run">${t('refresh')}</button>
       <div id="dc-result" style="margin-top:12px">
       ${dc.dns?`<dl class="kv">
-        <dt>${t('resolves')}</dt><dd>${dc.dns.resolves?dc.dns.addresses.map(esc).join(', '):`<span class="badge red">${esc(dc.dns.error||t('noResults'))}</span>`}</dd>
+        <dt>${t('resolves')}</dt><dd>${dc.dns.resolves?dc.dns.addresses.map(esc).join(', '):`<span class="badge red">${esc(dc.dns.error?localizedError(dc.dns.error_code,dc.dns.error,dc.dns.incident_id):t('noResults'))}</span>`}</dd>
         <dt>${t('pointsHere')}</dt><dd>${dc.dns.points_here===true?'✓':dc.dns.points_here===false?'✗ ('+esc(dc.dns.server_ip||'?')+')':'—'}</dd>
-        <dt>${t('certificate')}</dt><dd>${dc.certificate&&dc.certificate.valid?`${t('valid')} — ${dc.certificate.days_left} ${t('daysLeft')}`:`<span class="badge red">${esc((dc.certificate&&dc.certificate.error)||t('notAvailable'))}</span>`}</dd>
+        <dt>${t('certificate')}</dt><dd>${dc.certificate&&dc.certificate.valid?`${t('valid')} — ${dc.certificate.days_left} ${t('daysLeft')}`:`<span class="badge red">${esc(dc.certificate&&dc.certificate.error?localizedError(dc.certificate.error_code,dc.certificate.error,dc.certificate.incident_id):t('notAvailable'))}</span>`}</dd>
       </dl>`:`<p class="muted">—</p>`}
       <p class="hint">${LANG==='fr'?'Vérifications réelles exécutées maintenant — un échec est rapporté, jamais simulé.':'Real checks executed now — a failure is reported, never simulated.'}</p>
       </div>
@@ -919,7 +973,7 @@ function bindPage(){
       const act = c.status==='active' ? 'suspend' : 'resume';
       try{
         const r = await api('POST',`/api/clients/${c.id}/${act}`);
-        toast(`${act==='suspend'?t('suspendedDone'):t('reactivatedDone')}${r.engine?` — ${t('engineAnswer')}: ${r.engine}`:''}`);
+        toast(`${act==='suspend'?t('suspendedDone'):t('reactivatedDone')}${r.engine?` — ${safeEngineDetail(r.engine)}`:''}`);
         DATA.clientDetail = await api('GET',`/api/clients/${c.id}`); render();
       }catch(e){ toast(e.message,'error'); }
     };
@@ -998,10 +1052,8 @@ function bindPage(){
     try{
       const r = await api('PUT','/api/settings/panel',{domain:$('#pd-domain').value.trim(),port:parseInt($('#pd-port').value,10)||443,path:'/'});
       $('#pd-result').innerHTML = `
-        <p class="hint" style="color:var(--green)">${t('done')}:</p>
-        <ul class="muted">${(r.done||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
-        <p class="hint">${t('manualSteps')}:</p>
-        <ul class="muted">${(r.manual_steps||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
+        <p class="hint" style="color:var(--green)">${t('settingsSavedSafe')}</p>
+        <p class="hint">${t('manualVpsSteps')}</p>`;
     }catch(e){ toast(e.message,'error'); }
   };
   const dcr = $('#dc-run');
@@ -1018,7 +1070,7 @@ async function runBulk(action, label){
     try{
       const r = await api('POST','/api/clients/bulk',{action, ids});
       const fails = r.results.filter(x=>!x.ok);
-      toast(`${label}: ${r.done}/${r.total}` + (fails.length?` — ${fails.map(f=>f.error).join(' · ')}`:''));
+      toast(`${label}: ${r.done}/${r.total}` + (fails.length?` — ${fails.map(f=>localizedError(f.error_code,f.error,f.incident_id)).join(' · ')}`:''));
       SELECTED.clear(); render();
     }catch(e){ toast(e.message,'error'); }
   });
@@ -1056,9 +1108,14 @@ async function openCreateClient(){
     const cfgs = (specs.configs||[]).filter(c=>c.protocol===proto);
     $('#nc-config').innerHTML = cfgs.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
     $('#nc-config-hint').textContent = cfgs.length ? '' : t('noConfigForProtocol');
+    const syncPath = ()=>{
+      const c = cfgs.find(x=>String(x.id)===String($('#nc-config').value));
+      const inp = $('#dyn-path'); if(inp) inp.value = c ? (c.path||'') : '';
+    };
     // username hint per protocol
     $('#nc-user-hint').textContent = (proto==='SSH'||proto==='UDP-Custom') ? t('plainUsername') : '';
     // dynamic fields from the single source of truth (PROTOCOL_FIELDS)
+    $('#nc-config').onchange = syncPath;
     const fields = specs.fields[proto] || [];
     let html = '';
     for(const f of fields){
@@ -1079,14 +1136,17 @@ async function openCreateClient(){
         html += `<div class="field"><label>${t('security')}</label><select class="input dyn" id="dyn-security">
           <option value="tls">${t('tls')}</option><option value="none">${t('none')}</option></select></div>`;
       } else if(f.name==='path'){
+        // §5.2/5.3 — the PATH belongs to the CONFIGURATION (super admin only)
+        // and is fetched automatically: read-only here, never personalized.
         html += `<div class="field"><label>${t('path')}</label>
-          <input class="input dyn" id="dyn-path" placeholder="/…"><div class="hint">${t('pathHint')}</div></div>`;
+          <input class="input" id="dyn-path" readonly tabindex="-1"><div class="hint">${t('pathConfigHint')}</div></div>`;
       } else if(f.name==='sni'){
         html += `<div class="field"><label>${t('sni')}</label><input class="input dyn" id="dyn-sni"></div>`;
       }
     }
     if(proto==='VLESS'||proto==='VMess') html += `<p class="hint">${t('uuidAuto')}</p>`;
     $('#nc-dynfields').innerHTML = html;
+    syncPath();
     const tr = $('#dyn-transport');
     if(tr) tr.onchange = ()=>{
       const showPath = tr.value==='ws' || tr.value==='xhttp';
@@ -1114,7 +1174,6 @@ async function openCreateClient(){
     if(dv('#dyn-connection_type')) body.connection_type = dv('#dyn-connection_type');
     if(dv('#dyn-transport')) body.transport = dv('#dyn-transport');
     if(dv('#dyn-security')) body.security = dv('#dyn-security');
-    if(dv('#dyn-path') && $('#dyn-path').closest('.field').style.display !== 'none') body.path = dv('#dyn-path');
     if(dv('#dyn-sni')) body.sni = dv('#dyn-sni');
     const btn = $('#nc-save'); btn.disabled = true;
     try{
@@ -1150,7 +1209,7 @@ function showCreatedAccount(r){
   } else if(r.uri){
     body += `<pre class="conn">${esc(r.uri)}</pre>`;
   }
-  if(r.engine) body += `<p class="hint">${t('engineAnswer')}: ${esc(r.engine)}</p>`;
+  if(r.engine) body += `<p class="hint">${esc(safeEngineDetail(r.engine))}</p>`;
   if(r.traffic_accounting) body += `<p class="hint">${t('trafficHonest')}: ${esc(r.traffic_accounting)}</p>`;
   openModal(`${t('created')} — ${r.username}`, body, `<button class="btn primary" id="ca-close">${t('close')}</button>`);
   $('#ca-close').onclick = closeModal;
@@ -1398,7 +1457,7 @@ function bindBot(){
   if(init) init.onclick = async ()=>{
     try{
       const r = await api('POST','/api/bot/init');
-      openModal(t('initSecret'), `<p class="hint">${t('secretOnce')}</p><pre class="conn">${esc(r.service_secret)}</pre><p class="hint">${esc(r.note||'')}</p>`);
+      openModal(t('initSecret'), `<p class="hint">${t('secretOnce')}</p><pre class="conn">${esc(r.service_secret)}</pre>`);
     }catch(e){ toast(e.message,'error'); }
   };
   const act = (a)=>async ()=>{
@@ -1414,14 +1473,16 @@ function bindBot(){
     try{
       const r = await api('POST','/api/bot/test');
       if(r.ok) toast(`@${r.bot.username} — ${r.bot.name}`);
-      else toast(r.error,'error');
+      else toast(localizedError(r.error_code,r.error,r.incident_id),'error');
     }catch(e){ toast(e.message,'error'); }
     finally{ test.disabled=false; }
   };
   const lg=$('#bot-logs');
   if(lg) lg.onclick = async ()=>{
     try{ const r = await api('GET','/api/bot/logs');
-      openModal(t('logs'), `<pre class="conn" style="max-height:400px;overflow:auto">${esc(r.log)}</pre>`);
+      // Defense in depth: even if an old backend returns a log, the panel must
+      // never render journalctl/systemd output. Raw logs belong to the terminal.
+      openModal(t('logs'), `<p class="hint">${t('logsPrivate')}</p>`);
     }catch(e){ toast(e.message,'error'); }
   };
   const add=$('#ba-add');

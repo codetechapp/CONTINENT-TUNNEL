@@ -17,8 +17,11 @@ ACTIONS = ["summary", "permissions", "clients", "client_detail", "users", "stats
            "renew_client", "quota_client",
            # §2.1 access requests (request_access/access_status are allowed
            # BEFORE a tg_id is mapped to a panel account)
-           "request_access", "access_status", "access_requests", "access_accounts", "access_decide"]
-PRE_AUTH_ACTIONS = {"request_access", "access_status"}
+           "request_access", "access_status", "access_requests", "access_accounts", "access_decide",
+           # First-start registration is pre-auth (service secret required);
+           # the super-admin user list requires an authenticated panel actor.
+           "register_start", "bot_users"]
+PRE_AUTH_ACTIONS = {"request_access", "access_status", "register_start"}
 
 
 def super_admin_tg_ids(db: Session) -> list[int]:

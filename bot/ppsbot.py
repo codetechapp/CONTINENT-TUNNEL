@@ -25,7 +25,9 @@ symbol in the bot (those belong to the panel only).
   provisioning as the panel and the terminal. The bot has NO rules of its own.
 """
 import json
+import logging
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -57,14 +59,21 @@ def call(action: str, tg_id: int, params: dict | None = None) -> dict:
             return {"ok": True, "data": json.loads(r.read().decode() or "{}")}
     except urllib.error.HTTPError as e:
         try:
-            detail = json.loads(e.read().decode()).get("detail")
+            payload = json.loads(e.read().decode())
+            detail = payload.get("detail") or payload.get("error")
         except Exception:
-            detail = str(e)
+            payload, detail = {}, "The backend returned an unreadable error response"
         if isinstance(detail, dict):
-            detail = detail.get("message") or str(detail)
-        return {"ok": False, "error": str(detail)}
+            detail = detail.get("message") or "Unexpected backend error"
+        code = (e.headers.get("X-Error-Code") if e.headers else None) or payload.get("error_code")
+        inc = (e.headers.get("X-Incident-Id") if e.headers else None) or payload.get("incident_id")
+        return _safe_error_result(detail, code, inc)
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": f"backend unreachable: {str(e)[:120]}"}
+        # Never expose the backend URL, socket details or a raw exception to
+        # Telegram users. The private bot log retains the diagnostic.
+        logging.getLogger("ct-bot").error("backend request failed: %r", e)
+        return {"ok": False, "error": "Le service backend est injoignable. Réessayez plus tard.",
+                "code": "unexpected"}
 
 
 def fmt_bytes(n):
@@ -79,6 +88,41 @@ def fmt_bytes(n):
 
 def fmt_date(iso):
     return (iso or "—")[:10]
+
+
+# §13 — safe, understandable messages per error category. Technical details
+# (paths, commands, tracebacks) never leave the backend: they stay in the
+# private logs under an incident reference.
+ERR_FR = {
+    "unexpected": "Une erreur est survenue pendant le traitement de votre demande. L\u2019opération n\u2019a pas pu être terminée.",
+    "database": "Une erreur de base de données est survenue. L\u2019opération n\u2019a pas pu être terminée.",
+    "protocol": "Le service du protocole n\u2019a pas pu effectuer l\u2019opération. Rien n\u2019a été créé.",
+    "configuration": "La configuration du service externe n\u2019a pas pu être appliquée. Aucune modification n\u2019a été conservée.",
+    "quota": "Quota insuffisant pour effectuer cette opération.",
+    "permission": "Vous n\u2019êtes pas autorisé à effectuer cette opération.",
+    "validation": "Les informations fournies sont invalides. Vérifiez-les et réessayez.",
+    "dns": "La résolution DNS a échoué. Vérifiez la configuration du domaine sur le VPS.",
+    "tls": "Le certificat TLS n’a pas pu être vérifié.",
+}
+
+_TECHNICAL_RE = re.compile(
+    r"traceback|file \"|line [0-9]+, in|sqlalchemy|\bsql\b|sqlite|"
+    r"/etc/|/home/|/root/|systemctl|journalctl|nginx:\s*\[emerg\]|"
+    r"fileNotFoundError|permission denied|command not found", re.IGNORECASE)
+
+
+def _safe_error_result(detail, code=None, inc=None) -> dict:
+    """Translate known categories and suppress raw technical output."""
+    text = str(detail or "Une erreur est survenue.")
+    if code in ERR_FR:
+        msg = ERR_FR[code]
+    elif _TECHNICAL_RE.search(text):
+        msg = ERR_FR["unexpected"]
+    else:
+        msg = text
+    if inc and "incident" not in msg:
+        msg += f" (incident {inc})"
+    return {"ok": False, "error": msg, "code": code, "incident_id": inc}
 
 
 # ── sessions (expiration + clean interrupted flows) ──────────────────────────
@@ -230,7 +274,8 @@ def main() -> None:
         if perm.get("creatable_roles"):
             rows.append([("➕ Créer un compte", "menu:create_account")])
         if perm.get("can_manage_bot"):
-            rows.append([("📨 Demandes d'accès", "menu:access_requests")])
+            rows.append([("📨 Demandes d'accès", "menu:access_requests"),
+                         ("👥 Utilisateurs du bot", "menu:bot_users")])
         if d["role"] != "client":
             rows.append([("📊 Statistiques", "menu:stats")])
         rows.append([("⟳ Actualiser", "menu:home")])
@@ -710,6 +755,22 @@ def main() -> None:
               "refused": "❌ Votre demande a été refusée."}.get(st, str(st))
         edit(cq, fr, BACK_HOME)
 
+    def show_bot_users(cq):
+        clear_session(cq.message)
+        r = call("bot_users", cq.from_user.id)
+        if not r["ok"]:
+            return need_auth(cq, r)
+        items = r["data"]["items"]
+        if not items:
+            return edit(cq, "👥 Aucun utilisateur n\u2019a encore démarré le bot.", BACK_HOME)
+        lines = [f"👥 Utilisateurs du bot ({len(items)}) :"]
+        for u in items[:30]:
+            lines.append(f"• {u['first_name'] or u['username'] or '—'} (@{u['username'] or '—'})\n"
+                         f"   ID {u['tg_id']} — {'autorisé' if u['authorized'] else 'non autorisé'}"
+                         + (f" — compte {u['account']}" if u.get("account") else "")
+                         + f" — dès le {fmt_date(u['first_seen_at'])}")
+        edit(cq, "\n".join(lines), BACK_HOME)
+
     def show_access_requests(cq):
         clear_session(cq.message)  # leaving a flow cancels its pending input step
         r = call("access_requests", cq.from_user.id)
@@ -787,6 +848,25 @@ def main() -> None:
     @bot.message_handler(commands=["start", "help"])
     def cmd_start(m):
         clear_session(m)
+        # §8.2 — record the FIRST start (once per user, backend-idempotent)
+        # and notify the super admins a single time with the user's identity.
+        r = call("register_start", m.from_user.id,
+                 {"username": m.from_user.username or "", "first_name": m.from_user.first_name or ""})
+        if r["ok"] and r["data"].get("is_new"):
+            u = r["data"]["user"]
+            seen = u.get("first_seen_at") or ""
+            text = ("🆕 Nouvel utilisateur a démarré le bot\n\n"
+                    f"Nom : {u.get('first_name') or '—'}\n"
+                    f"Username : @{u.get('username') or '—'}\n"
+                    f"Telegram ID : {u.get('tg_id')}\n"
+                    f"Premier démarrage : {fmt_date(seen)} {seen[11:19]}\n"
+                    f"Autorisé : {'oui' if r['data'].get('authorized') else 'non'}")
+            for tg in r["data"].get("notify") or []:
+                try:
+                    bot.send_message(tg, text, reply_markup=_kb(
+                        [[("👥 Utilisateurs du bot", "menu:bot_users")]]))
+                except Exception:
+                    pass  # admin blocked the bot: the user row still exists
         show_home(m.chat.id, m.from_user.id)
 
     @bot.message_handler(commands=["myid"])
@@ -871,6 +951,8 @@ def main() -> None:
             return pick_acc_role(cq, data.split(":", 2)[2])
         if data == "menu:access_requests":
             return show_access_requests(cq)
+        if data == "menu:bot_users":
+            return show_bot_users(cq)
         if data == "access:ask":
             return ask_access(cq)
         if data == "access:status":
