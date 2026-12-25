@@ -38,7 +38,6 @@ echo -e "${LN}┃${NC} [99] • Custom DNS"
 echo -e "${LN}┃${NC}"
 echo -e "${LN}┃${NC} [00] • Back to Main Menu"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -rp " Select DNS Provider : " opt
 case $opt in
@@ -72,9 +71,8 @@ echo -e "${LN}┃${NC} Provider     : ${provider}"
 echo -e "${LN}┃${NC} Primary DNS  : ${dns1}"
 echo -e "${LN}┃${NC} Secondary DNS: ${dns2}"
 echo -e "${LN}┃${NC}"
-echo -e "${LN}┃${NC} AutoScript Xray by  🜲 PPS_TECH V1.0"
+echo -e "${LN}┃${NC} AutoScript Xray V1.0"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -n 1 -s -r -p " Press any key to return to the menu..."
 dns_menu

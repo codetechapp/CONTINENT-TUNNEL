@@ -1,24 +1,53 @@
-SSH DROPBEAR          : 109
-SSH WS                 : 8880
-SSH WSS                : 8880
-UDP CUSTOM            :1-65535
+# CONTINENT TUNNEL — Ports des protocoles (référence)
 
-VMESS TLS              : 80
-VMESS NTLS             : 443
-VMESS CUSTOM TLS       : 2083
-VMESS CUSTOM NTLS      : 2082
+## SSH
+SSH DIRECT (OpenSSH/Dropbear) : 22
+SSH PAYLOAD                   : 80
+SSH WEBSOCKET + TLS (WSS)     : 443
 
-VLESS TLS              : 80
-VLESS NTLS             : 443
-VLESS CUSTOM TLS       : 2087
-VLESS CUSTOM NTLS      : 2086
+## Xray (norme : TLS = 443, NTLS = 80)
+VMESS TLS                     : 443
+VMESS NTLS                    : 80
+VMESS CUSTOM TLS              : 2083
+VMESS CUSTOM NTLS             : 2082
 
-TROJAN TLS             : 80
-TROJAN NTLS            : 443 
+VLESS TLS                     : 443
+VLESS NTLS                    : 80
+VLESS CUSTOM TLS              : 2087
+VLESS CUSTOM NTLS             : 2086
 
-SOCKS TLS              : 443
-SOCKS NTLS             : 80 
+TROJAN TLS                    : 443
+TROJAN NTLS                   : 80
 
-WEB PANEL (HTTP)       : 8443 (auto-fallback: 9091-9094)
- 
-●━━━━━━━━━━ 🜲 PPS_TECH ━━━━━━━━━━●
+SOCKS TLS                     : 443
+SOCKS NTLS                    : 80
+
+SHADOWSOCKS                   : 443
+
+## sing-box (QUIC/UDP)
+HYSTERIA / HYSTERIA2          : UDP 443 (port hopping possible)
+TUIC                          : UDP 443 (8443 si partagé avec Hysteria2)
+WIREGUARD                     : UDP 51820
+ANYTLS / SHADOWTLS            : 443
+NAIVE                         : 443
+MIERU                         : 443 (TCP/UDP configurable)
+
+## Autres
+UDP CUSTOM                    : 1-65535 (plage complète, configurable et vérifiée — 65535 autorisé mais jamais imposé)
+ZIVPN                         : UDP 5667
+SLOWDNS (dnstt)               : UDP 53 (NS domain, tous ports)
+OPENVPN TCP                   : 1194
+OPENVPN UDP                   : 2200
+SQUID                         : 3128, 8080
+OHP                           : 8000
+
+## Panel / services
+PANEL WEB (HTTPS)             : 443 (via domaine + certbot, reverse proxy → backend 8000)
+BACKEND API (interne)         : 127.0.0.1:8000
+ACME / HTTP-01                : 80
+
+## Internes (non exposés publiquement)
+Xray inbounds (127.0.0.1)     : 14016 (VLESS WS), 23456 (VMess WS), 25432 (Trojan WS),
+                                30300 (SS WS), 24456/31234/33456/30310 (gRPC), 10085 (API)
+WS → Dropbear bridge          : 8880 (local, nginx /ssh → 127.0.0.1:8880)
+Dropbear backend              : 8888 (local)

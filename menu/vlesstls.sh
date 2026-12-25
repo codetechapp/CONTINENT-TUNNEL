@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-#   PPS_TECH VPN — Menu VLESS+WS+TLS (direct, sans nginx)
+#   CONTINENT TUNNEL — Menu VLESS+WS+TLS (direct, sans nginx)
 #   Écoute en direct sur le port 8443 avec le certificat du
 #   domaine — utile en complément du VLESS+WS classique (443
 #   derrière nginx) pour un chemin TLS indépendant.
@@ -15,7 +15,7 @@ function add_vlesstls() {
   clear
   while true; do
     echo -e "${BLUE}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-    echo -e "${BLUE}┃${NC} ${BG_BLUE}     CRÉER UN COMPTE VLESS+WS+TLS — PPS_TECH     ${NC} ${BLUE}┃${NC}"
+    echo -e "${BLUE}┃${NC} ${BG_BLUE}     CRÉER UN COMPTE VLESS+WS+TLS —      ${NC} ${BLUE}┃${NC}"
     echo -e "${BLUE}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
     echo ""
     read -rp "  Nom d'utilisateur : " user
@@ -94,7 +94,7 @@ function list_vlesstls() {
 function vlesstls_menu() {
   clear
   echo -e "${BLUE}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-  echo -e "${BLUE}┃${NC} ${BG_BLUE}       MENU VLESS+WS+TLS — PPS_TECH VPN          ${NC} ${BLUE}┃${NC}"
+  echo -e "${BLUE}┃${NC} ${BG_BLUE}       MENU VLESS+WS+TLS —  VPN          ${NC} ${BLUE}┃${NC}"
   echo -e "${BLUE}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
   echo -e "${BLUE}┃${NC} ${GREEN}[01]${NC} • Create account    ${GREEN}[04]${NC} • Active users"
   echo -e "${BLUE}┃${NC} ${GREEN}[02]${NC} • Renouveler"

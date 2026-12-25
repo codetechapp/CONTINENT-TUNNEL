@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-#   PPS_TECH VPN — WireGuard installer (optional, manual only)
+#   CONTINENT TUNNEL — WireGuard installer (optional, manual only)
 #   Based on the community angristan/wireguard-install script.
 #
 #   NOT part of the automatic pps.sh install: it downloads and runs an

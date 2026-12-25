@@ -121,7 +121,6 @@ echo -e "${LN}┃${NC} [**] Torrent + Ads blocking installed."
 sleep 2
 echo -e "${LN}┃${NC} [**] Netguard installed Successfully."
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -n 1 -s -r -p " Press any key to return to the menu..."
 netguard_menu
@@ -144,7 +143,6 @@ fi
 echo -e "${LN}┃${NC}"
 echo -e "${LN}┃${NC} [00] • Back To Main Menu"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 echo -ne "  Choose option: "
 read opt

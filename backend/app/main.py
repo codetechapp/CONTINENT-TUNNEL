@@ -1,17 +1,32 @@
 """CONTINENT TUNNEL — backend central (FastAPI). Panel, terminal, bot share this API."""
-from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.orm import Session
-from .database import get_db, Base, engine
-from .config import get_settings
-from .routes import auth, users, clients, configs, quotas, stats, settings as settings_route
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+from .database import Base, engine
+from .errors import register_error_handlers
+from .routes import auth, users, clients, configs, quotas, stats, settings as settings_route, audit as audit_route, banner as banner_route
 
+# Create tables (migrations versionnées: alembic à ajouter en Étape finale)
 Base.metadata.create_all(bind=engine)
-app = FastAPI(title="CONTINENT TUNNEL", version="2.0.0")
+
+# Lightweight additive migration: add cred_username_enc to pre-existing DBs
+from sqlalchemy import text as _text, inspect as _inspect
+try:
+    cols = {c["name"] for c in _inspect(engine).get_columns("clients")}
+    if "cred_username_enc" not in cols:
+        with engine.begin() as conn:
+            conn.execute(_text("ALTER TABLE clients ADD COLUMN cred_username_enc TEXT"))
+except Exception:
+    pass  # fresh DBs already have it via create_all
+
+app = FastAPI(title="CONTINENT TUNNEL", version="2.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+register_error_handlers(app)
 
 @app.get("/health")
-def health(): return {"status": "ok", "app": "CONTINENT TUNNEL"}
+def health():
+    return {"status": "ok", "app": "CONTINENT TUNNEL"}
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(users.router, prefix="/api/users", tags=["users"])
@@ -20,3 +35,10 @@ app.include_router(configs.router, prefix="/api/configs", tags=["configs"])
 app.include_router(quotas.router, prefix="/api/quotas", tags=["quotas"])
 app.include_router(stats.router, prefix="/api/stats", tags=["stats"])
 app.include_router(settings_route.router, prefix="/api/settings", tags=["settings"])
+app.include_router(audit_route.router, prefix="/api/audit", tags=["audit"])
+app.include_router(banner_route.router, prefix="/api/banner", tags=["banner"])
+
+# Serve the panel (real SPA) at /
+_panel = Path(__file__).resolve().parent.parent.parent / "panel"
+if _panel.exists():
+    app.mount("/", StaticFiles(directory=str(_panel), html=True), name="panel")

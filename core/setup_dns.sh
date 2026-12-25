@@ -80,6 +80,6 @@ install_slowdns
 install_firewall
 echo ""
 rm -rf /root/go /root/dnstt
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━ 🜲 PPS_TECH ━━━━━━━━━━━━━━━━━━━━●${NC}"
+echo -e "${LN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo " SlowDNS Autoscript installation completed!"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━ 🜲 PPS_TECH ━━━━━━━━━━━━━━━━━━━━●${NC}"
+echo -e "${LN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"

@@ -129,7 +129,6 @@ echo -e "${LN}┃${NC}"
 echo -e "${LN}┃${NC} [88] • REBOOT VPS         [98] • UNINSTALL SCRIPT"
 echo -e "${LN}┃${NC} [00] • EXIT"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 
 if [ "$UPDATE_AVAILABLE" -eq 1 ]; then
 echo -e "${RD}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
@@ -140,11 +139,10 @@ fi
 VERSION=$(cat /etc/version)
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} • VERSION      : ${VERSION}"
-echo -e "${LN}┃${NC} • SCRIPT BY    : 🜲 PPS_TECH"
+echo -e "${LN}┃${NC} • SCRIPT       : CONTINENT TUNNEL"
 echo -e "${LN}┃${NC} • OUR CONTACT  : +237 690159535"
 echo -e "${LN}┃${NC} • OUR CHANNEL  : https://t.me/ppssurf"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -p " Select menu :  " opt
 echo ""

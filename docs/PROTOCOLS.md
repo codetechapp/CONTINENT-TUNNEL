@@ -24,15 +24,15 @@
 
 | Variante | Transport | Sécurité | Port cible | Identifiants | Params spécifiques | Client testé | État |
 |---|---|---|---|---|---|---|---|
-| SSH Direct | RAW TCP | SSH native | 22 / 109 (Dropbear) | user + pass (PAM) | — (pas de PATH) | OpenSSH, Termius | À implémenter |
-| SSH Dropbear | RAW TCP | SSH native | 109 / 143 | user + pass | — | OpenSSH | À implémenter |
-| SSH WebSocket (WS) | WS (HTTP Upgrade) | SSH E2E, WS clair ou TLS | 80 / 443 / 8080 | user + pass | PATH WS (ex. `/ssh`) | HTTP Custom, NetMod | À implémenter |
-| SSH Payload | HTTP CONNECT / Injector | SSH E2E | 80 / 8080 | user + pass | Payload (Host, SNI) | HTTP Custom | À implémenter |
-| SSH Payload + WS | WS | SSH E2E | 443 / 80 | user + pass | PATH + Payload | HTTP Custom | À implémenter |
-| SSH TLS (Stunnel) | TLS | TLS 1.2/1.3 + SSH | 443 / 8443 | user + pass | SNI, cert | Termius, OpenSSH | À implémenter |
-| SSH Payload + TLS | TLS + WS | TLS + SSH | 443 | user + pass | PATH + SNI | HTTP Custom | À implémenter |
+| SSH Direct | RAW TCP | SSH native | **22** | user + pass (PAM) | — (pas de PATH) | OpenSSH, Termius | Implémenté |
+| SSH WebSocket (WS) | WS (HTTP Upgrade) | SSH E2E, WS clair | **80** | user + pass | PATH WS (`/ssh`) | HTTP Custom, NetMod | Implémenté |
+| SSH Payload | HTTP Injector / WS | SSH E2E | **80** | user + pass | Payload (Host, Upgrade) | HTTP Custom | Implémenté |
+| SSH WebSocket + TLS (WSS) | WS over TLS | TLS 1.2/1.3 + SSH | **443** | user + pass | PATH + SNI (`/ssh`) | HTTP Custom (SSL), NetMod | Implémenté |
+| SSH Payload + TLS | TLS + WS | TLS + SSH | **443** | user + pass | PATH + SNI + Payload | HTTP Custom (SSL) | Implémenté |
 
-**Architecture SSH :** client → (TLS optionnel) → WS Upgrade → relay WS→TCP (aveugle, ne voit que du chiffré) → sshd/Dropbear. Le relay ne déchiffre jamais SSH. Payload = en-tête HTTP injecté par l'app (Host/SNI) avant le WS.
+**Schéma de ports SSH (officiel) :** Direct **22** · Payload **80** · WebSocket + TLS **443**. Les anciens ports exotiques (ex-ports Dropbear/WS historiques) sont supprimés de toute annonce client — Dropbear 8888 et le bridge WS local sont **internes uniquement** (127.0.0.1), servis via nginx `/ssh` sur 80 (clair) et 443 (TLS). `connection_info` renvoie les identifiants et les ports de **chaque variante directement** (port_direct 22, port_payload 80, port_ws_tls 443, ws_path `/ssh`).
+
+**Architecture SSH :** client → (TLS 443 optionnel) → nginx `/ssh` → WS Upgrade → relay WS→TCP (aveugle, ne voit que du chiffré) → Dropbear/sshd. Le relay ne déchiffre jamais SSH. Payload = en-tête HTTP injecté par l'app (Host/SNI) avant le WS sur port 80.
 
 ### 2.2 Xray-core (moteur : Xray-core)
 

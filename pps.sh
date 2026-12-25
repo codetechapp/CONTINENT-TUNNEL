@@ -310,8 +310,8 @@ run_scripts() {
 # core/validator.sh was never part of this package (only existed on the
 # deleted repo) - skip it instead of crashing the loop.
 # websocket.sh removed: it duplicated the SSH-WS layer already installed
-# by sshws.sh (Node service on 8080/8443 vs the documented ws-dropbear on
-# 8880), which was redundant and an extra failure point.
+# by sshws.sh (legacy Node service vs the nginx /ssh -> ws-dropbear bridge),
+# which was redundant and an extra failure point.
 # wireguard.sh removed from the automatic flow: it downloads and runs an
 # external community installer, re-enables IPv6 to work, and prompts
 # interactively for client details — all three conflict with this
@@ -447,8 +447,10 @@ echo -e "${LN}┃${NC} ${GR}Congratulations! PPS_TECH AUTOSCRIPT is ready.${NC}"
 echo -e "${LN}┃${NC}"
 echo -e "${LN}┃${NC} Domain: ${domain}"
 echo -e "${LN}┃${NC} VPS IP: ${MYIP}"
-if [ -f /etc/ct/webpanel/port ]; then
-echo -e "${LN}┃${NC} Web Panel: http://${MYIP}:$(cat /etc/ct/webpanel/port)/"
+if [ -f /etc/xray/domain ]; then
+echo -e "${LN}┃${NC} Web Panel: https://$(cat /etc/xray/domain)/"
+elif [ -f /etc/ct/webpanel/port ]; then
+echo -e "${LN}┃${NC} Web Panel: https://${MYIP}/ (domaine requis pour HTTPS)"
 fi
 echo -e "${LN}┃${NC} Enjoy secure VPN services!"
 echo -e "${LN}┃${NC} AutoScript by 🜲 PPS_TECH"

@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-#   PPS_TECH VPN — Installateur Hysteria2 (QUIC/UDP, très rapide)
+#   CONTINENT TUNNEL — Installateur Hysteria2 (QUIC/UDP, très rapide)
 # ============================================================
 set -e
 export DEBIAN_FRONTEND=noninteractive

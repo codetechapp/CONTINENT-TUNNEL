@@ -32,7 +32,7 @@ http_access deny all
 http_port 8080
 http_port $PORT_SQUID
 coredump_dir /var/spool/squid
-visible_hostname PPS_TECH
+visible_hostname 
 EOF
 sed -i "$MYIP2" "$SQUID_CONF"
 systemctl enable squid
@@ -65,7 +65,7 @@ local FILE=$1
 local PROTO=$2
 local PORT=$3
 cat > /etc/openvpn/${FILE}.ovpn <<-EOF
-setenv FRIENDLY_NAME "OVPN VPN PPS_TECH"
+setenv FRIENDLY_NAME "OVPN VPN "
 setenv CLIENT_CERT 0
 client
 dev tun
@@ -96,7 +96,7 @@ fi
 cp -f "${LOCAL_DIR}/module/ohp" /usr/local/bin/ohp
 chmod +x /usr/local/bin/ohp
 cat > /etc/openvpn/client-ohp.ovpn <<-EOF
-setenv FRIENDLY_NAME "OHP VPN PPS_TECH"
+setenv FRIENDLY_NAME "OHP VPN "
 setenv CLIENT_CERT 0
 client
 dev tun

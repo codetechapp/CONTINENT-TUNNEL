@@ -44,7 +44,6 @@ echo -e "${LN}┃${NC} [01] • Enable IPv6        [02] • Disable IPv6"
 echo -e "${LN}┃${NC}"
 echo -e "${LN}┃${NC} [00] • Back to Main Menu"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━🜲PPS_TECH━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
 read -rp " Select Option : " opt
 case $opt in
@@ -73,7 +72,7 @@ echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━
 echo -e "${LN}┃${NC} ${msg}"
 echo -e "${LN}┃${NC} Current Status : ${ipv6_status}"
 echo -e "${LN}┃${NC}"
-echo -e "${LN}┃${NC} AutoScript Xray by 🜲 PPS_TECH  V1.3"
+echo -e "${LN}┃${NC} AutoScript Xray V1.3"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
 echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""
