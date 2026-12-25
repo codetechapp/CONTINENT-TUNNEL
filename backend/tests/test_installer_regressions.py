@@ -189,3 +189,33 @@ def test_bcrypt_pinned_no_passlib_trapped_error():
     req = _read("backend/requirements.txt")
     assert "bcrypt==4.0.1" in req
     assert "bcrypt==4.2.0" not in req
+
+
+def test_no_bare_health_curl_after_restart():
+    """Owner VPS, 2026-12-25 (second incident): 'systemctl restart continent-backend'
+    in M8b returns BEFORE uvicorn listens again → the bare final-verification curl
+    hit 'Connection refused' on a healthy system. Every /health probe must live
+    inside a wait loop, and failures must print automatic diagnostics."""
+    src = _read("installer/install.sh")
+    assert 'fail "backend health check failed"' not in src, "bare health curl must be gone"
+    assert "ct_backend_unhealthy" in src, "failures must print status+journal automatically"
+    # the M8b restart must be followed by a readiness loop
+    i = src.index("systemctl restart continent-backend")
+    tail = src[i:i + 900]
+    assert "for i in $(seq 1 60)" in tail, "restart without readiness wait → race returns"
+    # every /health curl is guarded (in a loop or with diagnostics), never bare || fail
+    import re
+    for line in src.splitlines():
+        if "curl" in line and "8000/health" in line:
+            assert "|| fail \"backend health check failed\"" not in line
+
+
+def test_success_banner_only_if_still_healthy():
+    """The INSTALLATION COMPLETE banner must be preceded by a last health probe."""
+    src = _read("installer/install.sh")
+    i = src.index("INSTALLATION COMPLETE")
+    before = src[:i]
+    assert before.rstrip().endswith('echo "╰──────────────────────────────────────────────────────────────────╯"') or \
+           "curl -fsS --max-time 5 http://127.0.0.1:8000/health" in before[-1200:], \
+           "no final health probe before the success banner"
+    assert "pyTelegramBotAPI==4.28.0" in src, "bot library must be pinned"
