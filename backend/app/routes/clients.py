@@ -8,7 +8,9 @@ from ..models import Client, VpnConfig, User, TrafficUsage
 from ..services.durations import check_create_duration, check_renewal
 from ..services.quotas import allocate, release
 from ..services.protocols import generate_credentials, build_client_uri, validate_config, connection_info
+from ..services import engines
 from ..services.audit import audit
+from ..config import get_settings
 from .. import security
 from ..validation import check_username, check_days, check_gb, ValidationError
 from .users import current_user
@@ -68,9 +70,21 @@ def create_client(body: CreateClientIn, req: Request, actor: User = Depends(curr
     db.add(c)
     db.commit()
     audit(db, actor.id, "client.create", "client", c.id, f'{{"username":"{username}","quota_gb":{quota_gb}}}', req.client.host if req.client else "")
-    uri = build_client_uri(cfg.protocol, "panel.local", 443, creds, cfg.transport, cfg.path)
-    return {"id": c.id, "username": c.username, "uri": uri, "expires_at": c.expires_at.isoformat(),
-            "quota_bytes": c.quota_bytes, "used_bytes": 0}
+    # Real engine provisioning: SSH accounts are backed by a system user on the VPS
+    engine_detail = None
+    if engines.is_ssh_engine(cfg) and creds.get("username"):
+        ok_eng, detail = engines.provision_ssh_user(creds["username"], creds.get("password", ""), body.days)
+        engine_detail = detail
+        if not ok_eng:
+            engine_detail = f"engine_warning: {detail}"
+    domain = get_settings().panel_domain or "panel.local"
+    uri = build_client_uri(cfg.protocol, domain, 0, creds, cfg.transport, cfg.path,
+                           security="tls" if "tls" in (cfg.ports or "443") or "443" in (cfg.ports or "443") else "none")
+    out = {"id": c.id, "username": c.username, "uri": uri, "expires_at": c.expires_at.isoformat(),
+           "quota_bytes": c.quota_bytes, "used_bytes": 0}
+    if engine_detail is not None:
+        out["engine"] = engine_detail
+    return out
 
 @router.get("/")
 def list_clients(q: str = "", config: str = "", creator: str = "", status: str = "",
@@ -118,6 +132,24 @@ def _effective_status(c: Client) -> str:
             return "expired"
     return c.status
 
+def _ssh_engine_user(c: Client, cfg) -> str | None:
+    """System username backing this client (SSH engine only), decrypted on demand."""
+    if not engines.is_ssh_engine(cfg) or not c.cred_username_enc:
+        return None
+    try:
+        return security.decrypt(c.cred_username_enc)
+    except ValueError:
+        return None
+
+def _engine_action(c: Client, db: Session, action, *args):
+    """Run a real engine action for SSH clients; report honestly, never fake success."""
+    cfg = db.query(VpnConfig).filter(VpnConfig.id == c.config_id).first()
+    user = _ssh_engine_user(c, cfg)
+    if not user:
+        return None
+    ok_eng, detail = action(user, *args)
+    return detail if ok_eng else f"engine_warning: {detail}"
+
 @router.get("/{client_id}")
 def get_client(client_id: str, actor: User = Depends(current_user), db: Session = Depends(get_db)):
     c = _get_client_scoped(db, actor, client_id)
@@ -158,25 +190,37 @@ def get_credentials(client_id: str, req: Request, actor: User = Depends(current_
 def suspend_client(client_id: str, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
     c = _get_client_scoped(db, actor, client_id)
     c.status = "suspended"; db.commit()
+    eng = _engine_action(c, db, engines.suspend_ssh_user)
     audit(db, actor.id, "client.suspend", "client", c.id, "{}", req.client.host if req.client else "")
-    return {"ok": True, "status": "suspended"}
+    out = {"ok": True, "status": "suspended"}
+    if eng is not None:
+        out["engine"] = eng
+    return out
 
 @router.post("/{client_id}/resume")
 def resume_client(client_id: str, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
     c = _get_client_scoped(db, actor, client_id)
     c.status = "active"; db.commit()
+    eng = _engine_action(c, db, engines.resume_ssh_user)
     audit(db, actor.id, "client.resume", "client", c.id, "{}", req.client.host if req.client else "")
-    return {"ok": True, "status": "active"}
+    out = {"ok": True, "status": "active"}
+    if eng is not None:
+        out["engine"] = eng
+    return out
 
 @router.delete("/{client_id}")
 def delete_client(client_id: str, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
     c = _get_client_scoped(db, actor, client_id)
+    eng = _engine_action(c, db, engines.delete_ssh_user)
     # Release quota back to creator (atomic guard against negative)
     if actor.role != "super_admin":
         release(db, actor, c.quota_bytes or 0)
     db.delete(c); db.commit()
     audit(db, actor.id, "client.delete", "client", client_id, "{}", req.client.host if req.client else "")
-    return {"ok": True}
+    out = {"ok": True}
+    if eng is not None:
+        out["engine"] = eng
+    return out
 
 @router.patch("/{client_id}/quota")
 def edit_quota(client_id: str, body: QuotaIn, req: Request, actor: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -215,5 +259,9 @@ def renew(client_id: str, days: int, req: Request, actor: User = Depends(current
     c.expires_at = (base or now) + timedelta(days=days)
     c.status = "active"
     db.commit()
+    eng = _engine_action(c, db, engines.set_ssh_expiry, c.expires_at)
     audit(db, actor.id, "client.renew", "client", c.id, f'{{"days":{days}}}', req.client.host if req.client else "")
-    return {"ok": True, "expires_at": c.expires_at.isoformat()}
+    out = {"ok": True, "expires_at": c.expires_at.isoformat()}
+    if eng is not None:
+        out["engine"] = eng
+    return out

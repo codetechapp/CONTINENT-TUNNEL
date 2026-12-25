@@ -4,6 +4,12 @@
 # - HTTPS: automatic certbot issuance + renewal (panel must be https)
 # - All per-install info asked interactively (domain, super-admin, DB password generated)
 # - Local bundles only (SHA256), no online protocol search
+# - Protocol engines REALLY wired: dropbear (8888 internal), ws-dropbear bridge
+#   (127.0.0.1:8880), xray service (local binary), nginx locations /ssh /vless
+#   /vmess /trws /ssws (+gRPC) injected into the certbot panel server — so
+#   SSH Payload 80, SSH WS+TLS 443 and the Xray WS/gRPC paths are live.
+# - Backend env written with the generated secrets (/etc/ct/backend.env, 600):
+#   CT_DATABASE_URL, CT_SECRET_KEY, CT_JWT_SECRET, CT_PANEL_DOMAIN.
 # - Idempotent: interrupted run resumes at last valid milestone; VPS protected (backups)
 set -uo pipefail
 STATE_DIR=/etc/ct
@@ -14,10 +20,11 @@ touch "$STATE" 2>/dev/null || sudo touch "$STATE"
 milestone() { echo "$1" | sudo tee -a "$STATE" >/dev/null; }
 done_ms() { grep -qx "$1" "$STATE" 2>/dev/null; }
 log() { echo -e "\033[0;36m[CT]\033[0m $1"; }
-fail() { echo -e "\033[0;31m[CT][ERROR]\033[0m $1"; exit 1; }
+fail() { echo -e "\033[0;31m[CT[ERROR]\033[0m $1"; exit 1; }
 
 [ "$(id -u)" = 0 ] || fail "Run as root"
 cd "$(dirname "$0")/.."
+PKG_DIR="$(pwd)"
 
 # ── M1: OS ────────────────────────────────────────────────────
 if ! done_ms m1_os; then
@@ -112,6 +119,7 @@ if ! done_ms m5_services; then
   unzip -o -q module/bin/Xray-linux-64.zip -d /tmp/ct-xray && install -m755 /tmp/ct-xray/xray /usr/local/bin/xray
   tar -xzf module/bin/sing-box.tar.gz -C /tmp/ct-sb && install -m755 /tmp/ct-sb/sing-box-*/sing-box /usr/local/bin/sing-box
   rm -rf /tmp/ct-xray /tmp/ct-sb
+  /usr/local/bin/xray version >/dev/null 2>&1 || fail "xray binary not working"
   milestone m5_services
 fi
 
@@ -125,6 +133,17 @@ if ! done_ms m6_https; then
 server {
     listen 80;
     server_name $DOMAIN;
+    location /ssh {
+        if (\$http_upgrade != "websocket") { return 404; }
+        proxy_redirect off;
+        proxy_pass http://127.0.0.1:8880;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$connection_upgrade;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    }
     location / {
         proxy_pass http://127.0.0.1:8000;
         proxy_set_header Host \$host;
@@ -133,7 +152,13 @@ server {
 }
 NGINX
   ln -sf /etc/nginx/sites-available/ct-panel /etc/nginx/sites-enabled/ct-panel
-  nginx -t && systemctl reload nginx
+  rm -f /etc/nginx/sites-enabled/default 2>/dev/null || true
+  # $connection_upgrade must exist in http context (used by /ssh WS headers)
+  if ! grep -q "map \$http_upgrade \$connection_upgrade" /etc/nginx/nginx.conf /etc/nginx/sites-available/ct-panel 2>/dev/null; then
+    sed -i '1i map $http_upgrade $connection_upgrade { default upgrade; "" close; }' /etc/nginx/sites-available/ct-panel
+  fi
+  nginx -t || fail "nginx config invalid before certbot — fix and re-run"
+  systemctl reload nginx
   if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email 2>&1 | tee /tmp/certbot.log; then
     grep -q "Congratulations" /tmp/certbot.log || grep -qi "not yet renewed\|certificate not yet due" /tmp/certbot.log || {
       echo "--- certbot output ---"; cat /tmp/certbot.log
@@ -150,6 +175,78 @@ NGINX
   fi
 fi
 
+# ── M6b: Protocol engines REALLY wired (local bundles only) ───
+if ! done_ms m6b_protocols; then
+  log "Milestone 6b: protocol engines (dropbear, ws-dropbear, xray, nginx wiring)"
+  DOMAIN=$(cat "$STATE_DIR/domain")
+  [ -x installer/nginx_wire.py ] || chmod +x installer/nginx_wire.py 2>/dev/null || true
+
+  # 1) Dropbear — internal backend ONLY on 8888 (never announced to clients).
+  #    Clients reach it exclusively through nginx /ssh on 80 (payload) and 443 (WSS).
+  cat > /etc/default/dropbear <<DROP
+NO_START=0
+DROPBEAR_PORT=8888
+DROPBEAR_EXTRA_ARGS=""
+DROPBEAR_BANNER="/etc/issue.net"
+DROPBEAR_RECEIVE_WINDOW=65536
+DROP
+  grep -qx "/bin/false" /etc/shells || echo "/bin/false" >> /etc/shells
+  grep -qx "/usr/sbin/nologin" /etc/shells || echo "/usr/sbin/nologin" >> /etc/shells
+  systemctl enable dropbear >/dev/null 2>&1
+  systemctl restart dropbear || fail "dropbear failed to start"
+
+  # 2) ws-dropbear bridge — 127.0.0.1:8880 → 127.0.0.1:8888 (local only, never public).
+  install -m755 "$PKG_DIR/module/dropbear-ws.py" /usr/local/bin/ws-dropbear
+  install -m644 "$PKG_DIR/module/service-wsdropbear" /etc/systemd/system/ws-dropbear.service
+  systemctl daemon-reload
+  systemctl enable --now ws-dropbear >/dev/null 2>&1 || true
+  systemctl restart ws-dropbear || fail "ws-dropbear failed to start"
+
+  # 3) Xray — local binary (M5) + local config (127.0.0.1 inbounds), systemd unit.
+  mkdir -p /etc/xray /var/log/xray
+  for f in access.log error.log; do touch "/var/log/xray/$f"; done
+  install -m644 "$PKG_DIR/module/xray_config_full.json" /etc/xray/config.json
+  if [ -f /etc/xray/xray.crt ] || [ -f /etc/letsencrypt/live/$DOMAIN/fullchain.pem ]; then
+    : # TLS terminated by nginx (certbot certs); xray WS inbounds stay plain on 127.0.0.1
+  fi
+  cat > /etc/systemd/system/xray.service <<XRAY
+[Unit]
+Description=Xray Service (CONTINENT TUNNEL)
+After=network.target nss-lookup.target
+
+[Service]
+User=root
+ExecStart=/usr/local/bin/xray run -config /etc/xray/config.json
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=1000000
+
+[Install]
+WantedBy=multi-user.target
+XRAY
+  systemctl daemon-reload
+  /usr/local/bin/xray run -test -config /etc/xray/config.json >/dev/null 2>&1 \
+    || /usr/local/bin/xray test -config /etc/xray/config.json >/dev/null 2>&1 \
+    || fail "xray config invalid (/etc/xray/config.json) — engine NOT started, fix and re-run"
+  systemctl enable xray >/dev/null 2>&1
+  systemctl restart xray || fail "xray failed to start"
+
+  # 4) nginx: wire /ssh + /vless /vmess /trws /ssws (+gRPC) into every server block
+  #    serving $DOMAIN (the certbot output), then verify and reload.
+  python3 "$PKG_DIR/installer/nginx_wire.py" /etc/nginx/sites-available/ct-panel "$DOMAIN" \
+    || fail "nginx protocol wiring failed"
+  nginx -t || fail "nginx config invalid after wiring — fix and re-run"
+  systemctl reload nginx
+
+  # 5) Verify the engines are genuinely listening (no silent failure).
+  for p in 8888 8880; do
+    ss -ltn 2>/dev/null | grep -q ":$p " || fail "port $p not listening (dropbear/ws-dropbear NOT up)"
+  done
+  systemctl is-active xray >/dev/null || fail "xray not active"
+  milestone m6b_protocols
+  log "Protocol engines live: SSH payload :80, SSH WS+TLS :443, Xray WS/gRPC via nginx"
+fi
+
 # ── M7: Backend (PostgreSQL, password GENERATED not in repo) ──
 if ! done_ms m7_backend; then
   log "Milestone 7: backend (PostgreSQL + FastAPI)"
@@ -157,25 +254,52 @@ if ! done_ms m7_backend; then
     openssl rand -hex 16 | sudo tee "$STATE_DIR/pg_password" >/dev/null
     chmod 600 "$STATE_DIR/pg_password"
   fi
+  if [ ! -f "$STATE_DIR/secret_key" ]; then
+    openssl rand -hex 32 | sudo tee "$STATE_DIR/secret_key" >/dev/null
+    chmod 600 "$STATE_DIR/secret_key"
+  fi
+  if [ ! -f "$STATE_DIR/jwt_secret" ]; then
+    openssl rand -hex 32 | sudo tee "$STATE_DIR/jwt_secret" >/dev/null
+    chmod 600 "$STATE_DIR/jwt_secret"
+  fi
   PG_PASS=$(cat "$STATE_DIR/pg_password")
+  DOMAIN=$(cat "$STATE_DIR/domain")
   sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='continent'" | grep -q 1 || \
     sudo -u postgres psql -c "CREATE ROLE continent LOGIN PASSWORD '$PG_PASS';"
   sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='continent'" | grep -q 1 || \
     sudo -u postgres createdb -O continent continent
   CT_PYTHON=$(cat "$STATE_DIR/python_bin" 2>/dev/null || echo python3)
   "$CT_PYTHON" -m venv /opt/ct-venv || fail "venv failed"
-  /opt/ct-venv/bin/pip install -q -r backend/requirements.txt
-  if [ ! -f "$STATE_DIR/secret_key" ]; then
-    openssl rand -hex 32 | sudo tee "$STATE_DIR/secret_key" >/dev/null
-    chmod 600 "$STATE_DIR/secret_key"
-  fi
+  /opt/ct-venv/bin/pip install -q -r backend/requirements.txt || fail "pip install failed"
+
+  # Backend environment: generated secrets, NEVER defaults ('change-me') in production.
+  umask 077
+  cat > "$STATE_DIR/backend.env" <<ENV
+CT_DATABASE_URL=postgresql+psycopg2://continent:${PG_PASS}@localhost/continent
+CT_SECRET_KEY=$(cat "$STATE_DIR/secret_key")
+CT_JWT_SECRET=$(cat "$STATE_DIR/jwt_secret")
+CT_PANEL_DOMAIN=$DOMAIN
+ENV
+  chmod 600 "$STATE_DIR/backend.env"
+  umask 022
+
   install -m644 installer/continent-backend.service /etc/systemd/system/
-  systemctl daemon-reload && systemctl enable --now continent-backend
-  # Super-admin credentials asked HERE (never in repo)
-  read -rp "Super-admin username (must contain @): " SA_USER
-  read -rsp "Super-admin password (min 6): " SA_PASS; echo
-  CT_DATABASE_URL="postgresql+psycopg2://continent:${PG_PASS}@localhost/continent" \
-    /opt/ct-venv/bin/python - "$SA_USER" "$SA_PASS" <<'PY'
+  systemctl daemon-reload
+
+  # Super-admin credentials asked HERE (never in repo) — validated, then created
+  # BEFORE the service starts so the first request already has a real account.
+  while :; do
+    read -rp "Super-admin username (must contain @, e.g. boss@ct): " SA_USER
+    [[ "$SA_USER" == *@* && ${#SA_USER} -ge 4 ]] && break
+    echo "  Invalid: username must contain '@' and be at least 4 characters."
+  done
+  while :; do
+    read -rsp "Super-admin password (min 6): " SA_PASS; echo
+    [ ${#SA_PASS} -ge 6 ] && break
+    echo "  Invalid: password must be at least 6 characters."
+  done
+  set -a; . "$STATE_DIR/backend.env"; set +a
+  /opt/ct-venv/bin/python - "$SA_USER" "$SA_PASS" <<'PY' || fail "super-admin creation failed"
 import sys; sys.path.insert(0, "backend")
 from app.database import SessionLocal, engine, Base
 from app.models import User
@@ -187,15 +311,27 @@ if not db.query(User).filter(User.role == "super_admin").first():
     db.add(u); db.commit()
 print("super admin ready")
 PY
+  systemctl enable --now continent-backend || fail "backend service failed to start"
+
+  # REAL verification: authenticated round-trip against PostgreSQL (health alone
+  # does not touch the DB and would hide a broken configuration).
+  sleep 2
+  LOGIN=$(curl -fsS -X POST http://127.0.0.1:8000/api/auth/login \
+    -H 'Content-Type: application/json' \
+    -d "{\"username\":\"$SA_USER\",\"password\":\"$SA_PASS\"}" 2>/dev/null)
+  echo "$LOGIN" | grep -q "access_token" \
+    || fail "backend started but login failed (database or secret misconfigured). Check /etc/ct/backend.env and journalctl -u continent-backend"
+  log "Backend verified: super-admin login OK against PostgreSQL"
   milestone m7_backend
 fi
 
 # ── M8: SSH usage banner (real data from backend) ─────────────
 if ! done_ms m8_banner; then
   log "Milestone 8: SSH usage banner"
+  mkdir -p /var/lib/ct
   cat > /etc/profile.d/ct_usage_banner.sh <<'BAN'
 # CONTINENT TUNNEL — real usage banner (only for CT VPN accounts)
-if [ -f /var/lib/ct/clients.db ] || [ -d /var/lib/ct ]; then
+if [ -d /var/lib/ct ]; then
   _ct_user=$(whoami)
   _ct_line=$(curl -fsS --max-time 2 "http://127.0.0.1:8000/api/banner?user=${_ct_user}" 2>/dev/null)
   [ -n "$_ct_line" ] && printf '\n%s\n' "$_ct_line"
@@ -208,12 +344,19 @@ fi
 # ── M9: Verify ────────────────────────────────────────────────
 log "Final verification"
 systemctl is-active continent-backend >/dev/null || fail "backend not running"
-curl -fsS http://127.0.0.1:8000/health >/dev/null || fail "backend health check failed"
+systemctl is-active dropbear >/dev/null || fail "dropbear not running"
+systemctl is-active ws-dropbear >/dev/null || fail "ws-dropbear not running"
+systemctl is-active xray >/dev/null || fail "xray not running"
+nginx -t >/dev/null 2>&1 || fail "nginx config invalid"
 DOMAIN=$(cat "$STATE_DIR/domain")
+SSH_LOCS=$(grep -c "location /ssh" /etc/nginx/sites-available/ct-panel 2>/dev/null || echo 0)
+[ "$SSH_LOCS" -ge 2 ] || fail "nginx /ssh missing on :80 and :443 (found $SSH_LOCS) — SSH Payload/WS would NOT work"
+curl -fsS http://127.0.0.1:8000/health >/dev/null || fail "backend health check failed"
 curl -fsSk "https://$DOMAIN/health" >/dev/null 2>&1 && log "HTTPS panel OK: https://$DOMAIN/" || log "WARN: https://$DOMAIN/health not reachable yet (check DNS/proxy)"
 milestone m9_done
 echo
 echo "Installation complete."
-echo "  Panel : https://$DOMAIN/"
+echo "  Panel  : https://$DOMAIN/"
 echo "  Terminal: menu"
+echo "  SSH    : direct 22 · payload 80 · WS+TLS 443 (nginx /ssh → ws-dropbear → dropbear)"
 echo "Auto Script by 🜲 PPS_TECH 🜲"

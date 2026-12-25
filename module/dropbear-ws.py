@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 import socket, threading, selectors, sys, time, getopt
 
-LISTENING_ADDR = '0.0.0.0'
+LISTENING_ADDR = sys.argv[2] if len(sys.argv) > 2 else '127.0.0.1'
 LISTENING_PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 7000
 PASS = ''
 BUFLEN = 4096 * 4
 TIMEOUT = 60
 DEFAULT_HOST = '0.0.0.0:8888'
-RESPONSE = 'HTTP/1.1 101<b><i><font color="blue"> \U0001F73E PPS_TECH</font></b> WebSocket Dropbear\r\nContent-Length: 104857600000\r\n\r\n'.encode('utf-8')
+RESPONSE = 'HTTP/1.1 101 Switching Protocols\r\nContent-Length: 104857600000\r\n\r\n'.encode('utf-8')
 
 
 class Server(threading.Thread):
