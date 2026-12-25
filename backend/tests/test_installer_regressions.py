@@ -87,3 +87,59 @@ def test_free_port_passes_preflight():
         ["bash", "-c", f'. "{PREFLIGHT}"; ct_assert_ports_free {port}'],
         capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, f"free port must pass: {r.stdout} {r.stderr}"
+
+
+# --- Cycle 8: from-zero reinstall must be bulletproof on the customer's VPS ---
+def _fake_ufw(tmp_path, state):
+    d = tmp_path / "ufwbin"
+    d.mkdir(exist_ok=True)
+    log = tmp_path / "ufw_calls.log"
+    log.write_text("")
+    exe = d / "ufw"
+    exe.write_text(
+        "#!/bin/bash\n"
+        f'echo "$@" >> "{log}"\n'
+        'case "$1" in\n'
+        f'  status) echo "Status: {state}";;\n'
+        '  allow) exit 0;;\n'
+        'esac\n')
+    exe.chmod(0o755)
+    return d, log
+
+
+def test_firewall_opened_when_ufw_active(tmp_path):
+    """ufw active → 22/80/443 must be opened (real VPS failure: certbot could
+    never succeed because the installer never touched the firewall)."""
+    bindir, log = _fake_ufw(tmp_path, "active")
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
+    r = subprocess.run(["bash", "-c", f'. "{PREFLIGHT}"; ct_open_firewall_for_panel'],
+                       capture_output=True, text=True, env=env, timeout=30)
+    assert r.returncode == 0, r.stderr
+    calls = log.read_text()
+    assert "allow 22/tcp" in calls and "allow 80/tcp" in calls and "allow 443/tcp" in calls
+
+
+def test_firewall_untouched_when_ufw_inactive(tmp_path):
+    """ufw inactive → the installer must NOT enable/touch anything."""
+    bindir, log = _fake_ufw(tmp_path, "inactive")
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
+    r = subprocess.run(["bash", "-c", f'. "{PREFLIGHT}"; ct_open_firewall_for_panel'],
+                       capture_output=True, text=True, env=env, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert "allow" not in log.read_text(), "no rules may be added when ufw is inactive"
+
+
+def test_from_zero_reinstall_guards_present():
+    src = open(INSTALL).read()
+    # --reset path exists, demands explicit RESET confirmation, never touches packages
+    assert '"--reset" = "$1"' in src or '${1:-}" = "--reset"' in src
+    assert 'Type RESET to start a from-zero installation' in src
+    assert "DROP DATABASE IF EXISTS continent" in src
+    # state dir recreated after reset (else milestone() would fail on missing dir)
+    reset_pos = src.index("--reset")
+    assert "mkdir -p \"$STATE_DIR\"" in src[reset_pos:reset_pos + 2500]
+    # M6 opens the firewall before certbot and diagnoses Let's Encrypt rate limits
+    assert "ct_open_firewall_for_panel" in src
+    assert "too many failed attempts" in src
+    # M7 self-heals an existing role password (previous install leftovers)
+    assert "ALTER ROLE continent WITH LOGIN PASSWORD" in src

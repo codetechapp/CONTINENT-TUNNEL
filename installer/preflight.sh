@@ -68,3 +68,23 @@ ct_heal_engine_binaries() {
   "$bindir/sing-box" version >/dev/null 2>&1 || return 1
   return 0
 }
+
+# ct_open_firewall_for_panel — if ufw is ACTIVE, open the ports the panel and
+# SSH need (80/443/tcp) without ever locking the admin out (22 first).
+# Real incident (2026-12-25): VPS with ufw enabled → nothing in the installer
+# opened 80/443 → Let's Encrypt HTTP-01 could never succeed even with nginx
+# running and port 80 free. Idempotent; does nothing when ufw is absent or
+# inactive (we never enable a firewall the admin chose not to run).
+ct_open_firewall_for_panel() {
+  command -v ufw >/dev/null 2>&1 || return 0
+  ufw status 2>/dev/null | head -1 | grep -q "Status: active" || return 0
+  ufw allow 22/tcp  >/dev/null 2>&1 || true   # never lock the admin out
+  ufw allow 80/tcp  >/dev/null 2>&1 || return 1
+  ufw allow 443/tcp >/dev/null 2>&1 || return 1
+  return 0
+}
+
+# ct_ufw_is_active — helper for logging.
+ct_ufw_is_active() {
+  command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | head -1 | grep -q "Status: active"
+}

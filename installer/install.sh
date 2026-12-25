@@ -28,6 +28,36 @@ PKG_DIR="$(pwd)"
 # shellcheck source=installer/preflight.sh
 . "$PKG_DIR/installer/preflight.sh"
 
+# ── Optional: --reset wipes EVERY trace of a previous CONTINENT TUNNEL attempt
+# and then performs a fully fresh M1→M9 installation. Apt packages and foreign
+# services (Docker, other panels…) are NEVER touched. Requires typing RESET.
+if [ "${1:-}" = "--reset" ]; then
+  echo "This removes every trace of a previous CONTINENT TUNNEL attempt:"
+  echo "  - /etc/ct (install state, generated secrets, backups)"
+  echo "  - our services: continent-backend, ws-dropbear, xray"
+  echo "  - our nginx site ct-panel, /opt/continent-tunnel, /opt/ct-venv, /var/lib/ct"
+  echo "  - our PostgreSQL database/role 'continent' (data inside it is destroyed)"
+  echo "Apt packages and foreign services (Docker, etc.) are NOT touched."
+  read -rp "Type RESET to start a from-zero installation: " CT_ANSWER
+  [ "$CT_ANSWER" = "RESET" ] || fail "Reset cancelled — nothing was touched"
+  systemctl disable --now continent-backend ws-dropbear xray >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/continent-backend.service \
+        /etc/systemd/system/ws-dropbear.service \
+        /etc/systemd/system/xray.service
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  [ -f /etc/ct/dropbear.default.bak ] && cp -f /etc/ct/dropbear.default.bak /etc/default/dropbear
+  rm -f /etc/nginx/sites-enabled/ct-panel /etc/nginx/sites-available/ct-panel
+  nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
+  if command -v psql >/dev/null 2>&1 && systemctl is-active postgresql >/dev/null 2>&1; then
+    sudo -u postgres psql -c "DROP DATABASE IF EXISTS continent;" >/dev/null 2>&1 || true
+    sudo -u postgres psql -c "DROP ROLE IF EXISTS continent;" >/dev/null 2>&1 || true
+  fi
+  rm -rf /etc/ct /opt/continent-tunnel /opt/ct-venv /var/lib/ct
+  mkdir -p "$STATE_DIR" 2>/dev/null || sudo mkdir -p "$STATE_DIR"
+  touch "$STATE" 2>/dev/null || sudo touch "$STATE"
+  log "Previous attempt wiped — starting a from-zero installation."
+fi
+
 # ── Pre-flight: ports 80/443 must be FREE before we touch nginx ─────────────
 # (real incident: a Docker container already held :80 → nginx could not start →
 # certbot failed with a misleading "DNS/firewall" message. Detect and name the
@@ -200,6 +230,11 @@ NGINX
     fail "free the port / fix nginx, then re-run: ./installer/install.sh (it resumes at this milestone)"
   fi
   systemctl reload nginx || fail "nginx reload failed (journalctl -u nginx -n 20)"
+  # Firewall: on VPS with ufw active, 80/443 MUST be opened or the Let's Encrypt
+  # HTTP-01 challenge can never succeed (external traffic silently dropped).
+  ct_open_firewall_for_panel \
+    || fail "ufw is active but 80/443 could not be opened — run: ufw allow 80/tcp && ufw allow 443/tcp — then re-run"
+  ct_ufw_is_active && log "Firewall ufw active: ports 80/tcp and 443/tcp opened (22/tcp allowed — no lockout)"
   if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email 2>&1 | tee /tmp/certbot.log; then
     grep -q "Congratulations" /tmp/certbot.log || grep -qi "not yet renewed\|certificate not yet due" /tmp/certbot.log || {
       echo "--- certbot output ---"; cat /tmp/certbot.log
@@ -213,6 +248,9 @@ NGINX
   else
     cat /tmp/certbot.log
     # Diagnose the REAL cause instead of always blaming DNS/firewall.
+    if grep -qi "too many failed attempts\|rateLimited\|rate limit\|too many certificates" /tmp/certbot.log; then
+      fail "Let's Encrypt temporarily limited attempts for $DOMAIN (previous failed tries). Wait 1 hour, then re-run ./installer/install.sh — it resumes exactly at this milestone. Do NOT retry in a loop."
+    fi
     if ! systemctl is-active nginx >/dev/null 2>&1; then
       echo "[CT[ERROR] certbot failed because nginx cannot run — port 80/443 conflict:"
       ct_port_occupants 80
@@ -313,8 +351,15 @@ if ! done_ms m7_backend; then
   fi
   PG_PASS=$(cat "$STATE_DIR/pg_password")
   DOMAIN=$(cat "$STATE_DIR/domain")
-  sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='continent'" | grep -q 1 || \
-    sudo -u postgres psql -c "CREATE ROLE continent LOGIN PASSWORD '$PG_PASS';"
+  # Self-healing: if the role already exists (leftover of a previous install whose
+  # generated password file is gone), its password is RESET to the current one —
+  # otherwise backend.env and PostgreSQL would never match again.
+  if sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='continent'" | grep -q 1; then
+    sudo -u postgres psql -c "ALTER ROLE continent WITH LOGIN PASSWORD '$PG_PASS';" >/dev/null \
+      || fail "cannot update PostgreSQL role password"
+  else
+    sudo -u postgres psql -c "CREATE ROLE continent LOGIN PASSWORD '$PG_PASS';" || fail "cannot create PostgreSQL role"
+  fi
   sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='continent'" | grep -q 1 || \
     sudo -u postgres createdb -O continent continent
   CT_PYTHON=$(cat "$STATE_DIR/python_bin" 2>/dev/null || echo python3)

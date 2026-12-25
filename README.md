@@ -132,7 +132,7 @@ python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
 cd backend && ../.venv/bin/python -m pytest tests/ -q
 ```
 
-**Résultat : 54 passed** (Python 3.11) :
+**Résultat : 57 passed** (Python 3.11) :
 - cycle de vie client complet (create → list → suspend → resume → renew → quota → credentials → delete)
 - **moteur SSH réel** : un client SSH déclenche `useradd` + `chpasswd` (username système valide, sans `@`), suspend = `usermod -L`, resume = `-U`, renew = `-e`, delete = `userdel` — prouvé par tests statefuls ; un échec moteur est **rapporté** (`engine_warning`), jamais maquillé en succès
 - **specs de ports verrouillées** : SSH renvoie username/password + port_direct 22 / port_payload 80 / port_ws_tls 443 ; UDP-Custom `1-65535` ; VMess/VLESS TLS 443 / NTLS 80 ; aucun 109/8880 dans les surfaces clients ; nginx `/ssh` sur 80 et 443
@@ -180,6 +180,29 @@ lancement (bloc M5b) — une ré-exécution après `git pull` suffit.
 
 **Reprise après échec** : l'installateur est transactionnel — corrige la cause affichée en clair,
 puis `./installer/install.sh` reprend au jalon échoué sans rien refaire depuis le début.
+
+**Réinstaller VRAIMENT de zéro** (après une tentative ratée) :
+
+```bash
+cd /root && rm -rf CONTINENT-TUNNEL
+git clone https://github.com/codetechapp/CONTINENT-TUNNEL.git && cd CONTINENT-TUNNEL
+ss -ltnp 'sport = :80'                                  # qui occupe le port 80 ?
+docker ps --format '{{.Names}} -> {{.Ports}}' | grep :80  # conteneur Docker ?
+docker stop NOM_DU_CONTENEUR                             # libérer 80 (et 443)
+chmod +x installer/install.sh && ./installer/install.sh --reset
+```
+
+`--reset` efface toute trace d'une tentative précédente (état `/etc/ct`, nos services,
+notre site nginx, notre base PostgreSQL `continent`) puis fait une installation complète
+M1→M9. Les paquets apt et les services étrangers (Docker…) ne sont jamais touchés ;
+il faut taper `RESET` pour confirmer.
+
+**Pare-feu** : si `ufw` est actif, l'installateur ouvre lui-même 22/80/443/tcp (incident
+réel : ufw actif → le défi Let's Encrypt échouait même avec nginx démarré).
+
+**« too many failed attempts » (Let's Encrypt)** : après plusieurs échecs, Let's Encrypt
+bloque temporairement le domaine (1 h). L'installateur l'affiche clairement : attends 1 h
+puis relance `./installer/install.sh` — il reprend au jalon du certificat. Ne boucle pas.
 
 ## Limitations connues
 
