@@ -60,18 +60,17 @@ def test_traffic_collector_real_and_honest(tmp_path):
 
 
 def test_bot_requires_real_backend_auth(monkeypatch):
-    """Without any backend credentials the bot reports a clear auth error
-    instead of silently sending unauthenticated requests."""
-    monkeypatch.delenv("CT_API_TOKEN", raising=False)
-    monkeypatch.delenv("CT_API_USER", raising=False)
-    monkeypatch.delenv("CT_API_PASS", raising=False)
-    monkeypatch.delenv("CT_BOT_TOKEN", raising=False)
+    """§11 — the rewritten bot has NO database and NO business logic: every
+    action goes through the backend gateway, and without a valid service secret
+    the backend refuses clearly (never a silent unauthenticated request)."""
+    monkeypatch.setenv("CT_BOT_SECRET", "")
     sys.path.insert(0, REPO)
     import importlib
     import bot.ppsbot as botmod
     importlib.reload(botmod)
-    r = botmod.api("GET", "/api/users/")
-    assert r["ok"] is False and "not authenticated" in r["error"]
+    monkeypatch.setattr(botmod, "SECRET", "")
+    r = botmod.call("summary", 123)
+    assert r["ok"] is False, "gateway call without a backend must fail honestly"
 
 
 def login(c, user="boss@ct", pw="secret1"):

@@ -10,6 +10,7 @@ from ..auth import hash_password, decode_token, verify_password
 from ..services.hierarchy import visible_user_ids, can_create_role, descendants
 from ..services.durations import check_create_duration
 from ..services.quotas import allocate, release, remaining_bytes
+from ..services.protocol_grants import allowed_protocols, has_explicit_grants, set_grants, ALL_PROTOCOLS
 from ..services.audit import audit
 from ..validation import check_username, check_password, check_days, check_gb, check_date, ValidationError
 
@@ -26,6 +27,12 @@ def current_user(req: Request, db: Session = Depends(get_db)) -> User:
     u = db.query(User).filter(User.id == payload["sub"]).first()
     if not u or u.status != "active":
         raise HTTPException(401, "Inactive user")
+    # §15 — real server-side revocation: the session (jti) must still exist.
+    # Logout and password changes delete rows → the token dies immediately.
+    from ..models import Session as DBSession
+    jti = payload.get("jti")
+    if jti and not db.query(DBSession).filter(DBSession.jti == jti).first():
+        raise HTTPException(401, "Session revoked — sign in again")
     return u
 
 class CreateUserIn(BaseModel):
@@ -35,6 +42,7 @@ class CreateUserIn(BaseModel):
     days: int = 30
     quota_gb: int | None = None
     can_create_sub: bool = False
+    protocols: list[str] | None = None   # §5: protocols this user may create (super admin decides)
 
 class UpdateUserIn(BaseModel):
     role: str | None = None
@@ -96,8 +104,17 @@ def create_user(body: CreateUserIn, req: Request, actor: User = Depends(current_
              parent_id=actor.id, can_create_sub=can_sub, quota_bytes=quota_bytes,
              expires_at=datetime.now(timezone.utc) + timedelta(days=body.days))
     db.add(u); db.commit()
+    # §5 — protocol authorization: super admin may restrict explicitly at creation;
+    # otherwise documented legacy full access (shown as "All (default)" in the UIs).
+    if body.protocols is not None and actor.role == "super_admin":
+        bad = [p for p in body.protocols if p not in ALL_PROTOCOLS]
+        if bad:
+            db.rollback()
+            raise HTTPException(400, f"Unknown protocols: {', '.join(bad)}")
+        set_grants(db, actor, u, body.protocols)
     audit(db, actor.id, "user.create", "user", u.id, f'{{"role":"{body.role}"}}', req.client.host if req.client else "")
-    return {"id": u.id, "username": u.username, "role": u.role, "can_create_sub": u.can_create_sub}
+    return {"id": u.id, "username": u.username, "role": u.role, "can_create_sub": u.can_create_sub,
+            "protocols": allowed_protocols(db, u)}
 
 @router.get("/")
 def list_users(q: str = "", role: str = "", status: str = "", group: str = "",
@@ -128,6 +145,7 @@ def list_users(q: str = "", role: str = "", status: str = "", group: str = "",
                 "parent_id": u.parent_id, "parent": parent.username if parent else "—",
                 "can_create_sub": u.can_create_sub, "expires_at": u.expires_at.isoformat() if u.expires_at else None,
                 "expired": bool(exp and exp < datetime.now(timezone.utc) and u.role != "super_admin"),
+                "protocols": allowed_protocols(db, u), "protocols_explicit": has_explicit_grants(db, u),
                 **d}
 
     out = [row(u) for u in items]
@@ -263,3 +281,41 @@ def reset_password(user_id: str, body: dict, req: Request, actor: User = Depends
     u.password_hash = hash_password(new_pass); db.commit()
     audit(db, actor.id, "user.reset_password", "user", u.id, '{"via":"super_admin"}', req.client.host if req.client else "")
     return {"ok": True, "temporary_password": new_pass, "note": "Shown once, never logged in clear"}
+
+
+class ProtocolGrantsIn(BaseModel):
+    protocols: list[str]   # [] = back to legacy full access (documented)
+
+
+@router.get("/{user_id}/protocols")
+def get_user_protocols(user_id: str, actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    """§5 — protocols this user may create clients for."""
+    ids = visible_user_ids(db, actor)
+    if ids is not None and user_id not in ids:
+        raise HTTPException(403, "Not in your branch")
+    u = db.query(User).filter(User.id == user_id).first()
+    if not u:
+        raise HTTPException(404, "Not found")
+    return {"user": u.username, "protocols": allowed_protocols(db, u),
+            "explicit": has_explicit_grants(db, u), "all_protocols": ALL_PROTOCOLS}
+
+
+@router.put("/{user_id}/protocols")
+def put_user_protocols(user_id: str, body: ProtocolGrantsIn, req: Request,
+                       actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    """§5 — super admin sets the exact protocol list of a user. Server-enforced
+    at every creation (panel, terminal and bot share this API)."""
+    if actor.role != "super_admin":
+        raise HTTPException(403, "Super admin only")
+    u = db.query(User).filter(User.id == user_id).first()
+    if not u:
+        raise HTTPException(404, "Not found")
+    if u.role == "super_admin":
+        raise HTTPException(400, "The super admin is always authorized for every protocol")
+    bad = [p for p in body.protocols if p not in ALL_PROTOCOLS]
+    if bad:
+        raise HTTPException(400, f"Unknown protocols: {', '.join(bad)}")
+    applied = set_grants(db, actor, u, body.protocols)
+    audit(db, actor.id, "user.protocols", "user", u.id, f'{{"protocols":"{",".join(applied)}"}}',
+          req.client.host if req.client else "")
+    return {"ok": True, "protocols": allowed_protocols(db, u), "explicit": has_explicit_grants(db, u)}

@@ -45,6 +45,48 @@ class Assignment(Base):
     user_id = Column(String(36), ForeignKey("users.id"), nullable=False)
     __table_args__ = (UniqueConstraint("config_id", "user_id"),)
 
+class Node(Base):
+    """VPN node registry (§6). 'local' = this VPS (real provisioning).
+    'external' = registered + authorizable, provisioning honestly refused
+    until a remote agent exists (documented limitation)."""
+    __tablename__ = "nodes"
+    id = Column(String(36), primary_key=True, default=uid)
+    name = Column(String(128), unique=True, nullable=False)
+    host = Column(String(255), nullable=False, default="")  # domain or IP
+    kind = Column(String(16), default="local")  # local/external
+    status = Column(String(16), default="active")  # active/disabled
+    protocols = Column(Text, default="[]")  # JSON list; [] = all protocols
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class NodeAssignment(Base):
+    """§6: nodes explicitly authorized to a user (admins/resellers)."""
+    __tablename__ = "node_assignments"
+    id = Column(String(36), primary_key=True, default=uid)
+    node_id = Column(String(36), ForeignKey("nodes.id"), nullable=False)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False)
+    __table_args__ = (UniqueConstraint("node_id", "user_id"),)
+
+class ProtocolGrant(Base):
+    """§5: protocols a user is authorized to create clients for (super-admin
+    decides). No rows at all for a user = legacy full access (documented)."""
+    __tablename__ = "protocol_grants"
+    id = Column(String(36), primary_key=True, default=uid)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False)
+    protocol = Column(String(32), nullable=False)
+    granted_by = Column(String(36), nullable=True)
+    __table_args__ = (UniqueConstraint("user_id", "protocol"),)
+
+class BotSettings(Base):
+    """§11: Telegram bot configuration — single row (id='main').
+    Token encrypted at rest; service secret stored as sha256 hash only."""
+    __tablename__ = "bot_settings"
+    id = Column(String(16), primary_key=True, default="main")
+    token_enc = Column(Text, nullable=True)          # telegram bot token, Fernet-encrypted
+    enabled = Column(Boolean, default=False)
+    admins = Column(Text, default="[]")              # JSON [{"tg_id": 123, "user_id": "..."}]
+    secret_hash = Column(String(128), nullable=True)  # sha256 of the bot service secret
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
 class Client(Base):
     __tablename__ = "clients"
     id = Column(String(36), primary_key=True, default=uid)
@@ -56,6 +98,7 @@ class Client(Base):
     cred_password_enc = Column(Text, nullable=True)
     cred_username_enc = Column(Text, nullable=True)  # SSH / userpass protocols (encrypted)
     connection_type = Column(String(16), nullable=True)  # SSH validated logic: direct|payload|ws-tls|all
+    node_id = Column(String(36), ForeignKey("nodes.id"), nullable=True)
     quota_bytes = Column(BigInteger, default=0)
     used_bytes = Column(BigInteger, default=0)
     expires_at = Column(DateTime(timezone=True), nullable=False)

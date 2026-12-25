@@ -1,6 +1,6 @@
 # CONTINENT TUNNEL
 
-**VPN provisioning suite — 🜲 PPS_TECH 🜲**
+**VPN provisioning suite — 🜲 PPS TECH 🜲**
 
 Protocoles : VLESS, VMess, Trojan, SOCKS, Shadowsocks, SSH/Dropbear/WS, Hysteria, Hysteria2, TUIC, WireGuard, AnyTLS, ShadowTLS, Naive, Mieru, OpenVPN, UDP-Custom, SlowDNS, ZiVPN, Squid, OHP.
 
@@ -25,7 +25,13 @@ L'installateur demande **tout** à l'écran (aucun fichier à modifier avant) :
 
 Puis il **câble réellement les moteurs** (jalon 6b) : Dropbear interne 8888, bridge ws-dropbear `127.0.0.1:8880`, service Xray (binaire local + config JSON valide), et nginx reçoit les emplacements `/ssh`, `/vless`, `/vmess`, `/trws`, `/ssws` (+ gRPC) sur 80 **et** 443 — vérifiés à la fin (service actif, ports à l'écoute, `/ssh` présent sur les deux ports, **login super-admin testé contre PostgreSQL**). Un échec quelque part = message précis + reprise au même jalon en relançant.
 
-Puis reboot → `menu` (terminal) et `https://ton-domaine/` (panel).
+Puis :
+6. **VLESS Reality sur 443** (chantier validé) — Xray prend le 443 avec fallback vers nginx interne `127.0.0.1:8443` : le panel HTTPS, le SSH WSS et les chemins ws/grpc restent servis sur le même 443. Chaque étape est vérifiée par le vrai moteur, tout échec = restauration automatique des deux configs.
+7. **Console terminal** — commandes `menu` et `continent` installées ; **root ouvre le menu automatiquement à la connexion** (secret local 0600 sur 127.0.0.1, protections Linux intactes).
+8. **Bot Telegram** — service `ct-bot` installé, configurables depuis le panel ou le terminal (token chiffré, admins mappés à des comptes panel).
+9. **Reboot obligatoire préparé** — programmé à +1 minute en fin d'installation (`--no-reboot` pour reporter), puis **vérifié** à la première connexion root (état réel des services).
+
+Puis → `menu` (terminal, catégories A-E) et `https://ton-domaine/` (panel bleu océan).
 
 ---
 
@@ -98,19 +104,38 @@ Le script (v2) résout les versions **sans l'API GitHub** (plus de 404 par rate-
 
 ---
 
+## Les trois interfaces — une seule base, une seule API
+
+**Panel web** (identité visuelle bleu océan, charte exacte du propriétaire : `#06182B` `#071F36` `#0B2540` `#102F4D` `#174466` `#087FC1` `#16B9F2` `#35C9E8` `#EDF6FF` `#9DB5CC`) — sidebar CONTINENT TUNNEL + 🜲 PPS TECH 🜲, déconnexion fixée en bas, sections Dashboard (liste des clients, filtres créateur/rôle, sélection multiple + actions groupées confirmées, état vide avec bouton créer), fiche client, Admins, Revendeurs, Sous-revendeurs, Protocoles autorisés, Nœuds, Quotas, Stats, Bot Telegram, Paramètres, Sécurité, Domaine & HTTPS. **L'URL reste le domaine HTTPS seul** — navigation interne, aucun `#`, aucun identifiant. Anglais par défaut, français sélectionnable et mémorisé.
+
+**Terminal** (`menu` / `continent`) — cadres `╭─╮` « extrémités en point » de l'installateur d'origine, titres centrés, catégories : **A** Protocoles (21, état moteur réellement sondé) · **B** Système · **C** Admins/Revendeurs · **D** Configuration (domaine, bot, nœuds) · **E** Maintenance/Sécurité (audit, sauvegarde, désinstallation). Connexion root sans mot de passe via secret local (décision validée), CTRL+C pour sortir.
+
+**Bot Telegram** — /start /status /clients /users /stats /protocols /create (guidé, champs validés par protocole) /suspend /resume /delete (confirmé) /renew /quota. Chaque admin Telegram est **mappé à un compte panel** : mêmes permissions, mêmes quotas, mêmes refus de doublons — tout est appliqué par le backend central.
+
+## Règles serveur (jamais contournées par une interface)
+
+- **Quotas** : débit immédiat à la création ; l'enfant débite le parent ; à la suppression, **seul le non-consommé est restitué** ; client expiré = rien n'est restitué ; consommation = trafic réellement mesuré, jamais simulé (limites par protocole : `docs/LIMITATIONS.md`).
+- **Autorisations de protocoles** : le super-admin fixe la liste par utilisateur ; appliquée côté serveur partout.
+- **Nœuds** : le super-admin gère, admins/revendeurs ne créent que sur leurs nœuds autorisés, protocole disponible vérifié ; provisioning sur nœud externe honnêtement refusé dans cette version (documenté).
+- **Doublons** : refus centralisé (panel + moteur) pour les trois interfaces.
+- **Déconnexion réelle** : la session est révoquée en base (token mort immédiatement) ; anti-bruteforce progressif, audit complet, mots de passe panel hachés bcrypt, identifiants VPN chiffrés.
+
 ## Structure du dépôt
 
 ```
-pps.sh              — installateur v1 (legacy, conserve les protocoles existants)
-installer/          — install.sh (transactionnel, HTTPS, moteurs câblés, jalons repris) + uninstall.sh + nginx_wire.py
-backend/            — FastAPI + PostgreSQL (API unique panel/terminal/bot) + moteur SSH réel (services/engines.py)
-panel/              — SPA web réelle (toutes les actions appelées le serveur)
-terminal/menu.sh    — console anglaise (ASCII « CONTINENT TUNNEL », sans TTY)
-bot/ppsbot.py       — Telegram (mêmes API/permissions, aucun contournement)
-core/ menu/ module/ — moteurs et menus protocoles (v1)
+installer/          — install.sh (transactionnel, HTTPS, Reality 443, terminal, reboot obligatoire) + uninstall.sh (super-admin, ne supprime que CT) + xray_reality_setup.py
+backend/            — FastAPI + PostgreSQL : API unique panel/terminal/bot, moteurs réels (SSH, ZiVPN, Xray JSON), quotas, nœuds, autorisations, bot gateway
+panel/              — SPA bleu océan réelle (URL sans #, toutes les actions appelées le serveur)
+terminal/           — menu.sh (catégories A-E, cadres ╭─╮ « extrémités en point ») + ct_ui.sh
+bot/ppsbot.py       — Telegram complet (gateway backend, aucune logique propre)
+core/ menu/ module/ — moteurs et menus protocoles du script initial (préservés)
 tools/              — fetch-bundles.sh (binaires), traffic_collector
-docs/               — AUDIT, ARCHITECTURE, PROTOCOLS, COMPATIBILITY, BINARIES, OBFUSCATION, port_info
+docs/               — AUDIT, ARCHITECTURE, PROTOCOLS, LIMITATIONS, COMPATIBILITY, BINARIES, OBFUSCATION, port_info
 ```
+
+## Désinstallation (super-admin uniquement)
+
+Depuis le terminal : catégorie **E → UNINSTALL** (confirmation tapée « DELETE CONTINENT ») ou `./installer/uninstall.sh`. Sauvegarde la base d'abord, ne supprime **que** les ressources CONTINENT TUNNEL, propose (option) le retrait des moteurs installés par CT, ne touche jamais au reste du VPS.
 
 ## Configuration & maintenance
 

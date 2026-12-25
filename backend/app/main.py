@@ -3,12 +3,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
-from .database import Base, engine
+from .database import Base, engine, ensure_local_node
 from .errors import register_error_handlers
-from .routes import auth, users, clients, configs, quotas, stats, settings as settings_route, audit as audit_route, banner as banner_route
+from .routes import auth, users, clients, configs, quotas, stats, settings as settings_route, audit as audit_route, banner as banner_route, protocols as protocols_route, nodes as nodes_route, bot as bot_route, system as system_route
 
 # Create tables (migrations versionnées: alembic à ajouter en Étape finale)
 Base.metadata.create_all(bind=engine)
+ensure_local_node()
 
 # Lightweight additive migration: add cred_username_enc to pre-existing DBs
 from sqlalchemy import text as _text, inspect as _inspect
@@ -47,6 +48,10 @@ app.include_router(stats.router, prefix="/api/stats", tags=["stats"])
 app.include_router(settings_route.router, prefix="/api/settings", tags=["settings"])
 app.include_router(audit_route.router, prefix="/api/audit", tags=["audit"])
 app.include_router(banner_route.router, prefix="/api/banner", tags=["banner"])
+app.include_router(protocols_route.router, prefix="/api/protocols", tags=["protocols"])
+app.include_router(nodes_route.router, prefix="/api/nodes", tags=["nodes"])
+app.include_router(bot_route.router, prefix="/api/bot", tags=["bot"])
+app.include_router(system_route.router, prefix="/api/system", tags=["system"])
 
 # Serve the panel (real SPA) at /
 _panel = Path(__file__).resolve().parent.parent.parent / "panel"
