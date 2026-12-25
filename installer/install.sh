@@ -21,6 +21,17 @@ milestone() { echo "$1" | sudo tee -a "$STATE" >/dev/null; }
 done_ms() { grep -qx "$1" "$STATE" 2>/dev/null; }
 log() { echo -e "\033[0;36m[CT]\033[0m $1"; }
 fail() { echo -e "\033[0;31m[CT[ERROR]\033[0m $1"; exit 1; }
+export NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive
+
+# ct_clean_input <raw> → strips ANSI escape sequences (arrow keys…), control
+# chars and surrounding spaces. Real incident on the owner VPS (2026-12-25):
+# arrow keys typed in the domain prompt inserted ^[[D sequences → the whole
+# install died with a misleading "Domain required". Input is now sanitized
+# and EVERY prompt re-asks instead of dying.
+ct_clean_input() {
+  printf '%s' "$1" | sed -E 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/[[:cntrl:]]//g; s/^[[:space:]]+//; s/[[:space:]]+$//'
+}
+log "Installing from: $(cd "$(dirname "$0")/.." && pwd)"
 
 [ "$(id -u)" = 0 ] || fail "Run as root"
 cd "$(dirname "$0")/.."
@@ -49,8 +60,8 @@ if [ "${1:-}" = "--reset" ]; then
   rm -f /etc/nginx/sites-enabled/ct-panel /etc/nginx/sites-available/ct-panel
   nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
   if command -v psql >/dev/null 2>&1 && systemctl is-active postgresql >/dev/null 2>&1; then
-    sudo -u postgres psql -c "DROP DATABASE IF EXISTS continent;" >/dev/null 2>&1 || true
-    sudo -u postgres psql -c "DROP ROLE IF EXISTS continent;" >/dev/null 2>&1 || true
+    (cd / && sudo -u postgres psql -c "DROP DATABASE IF EXISTS continent;") >/dev/null 2>&1 || true
+    (cd / && sudo -u postgres psql -c "DROP ROLE IF EXISTS continent;") >/dev/null 2>&1 || true
   fi
   rm -rf /etc/ct /opt/continent-tunnel /opt/ct-venv /var/lib/ct
   mkdir -p "$STATE_DIR" 2>/dev/null || sudo mkdir -p "$STATE_DIR"
@@ -82,7 +93,16 @@ fi
 # ── M2: License (BEFORE everything else) ──────────────────────
 if ! done_ms m2_license; then
   log "Milestone 2: License validation"
-  read -rp "License key (XXXXX-XXXXX-XXXXX-XXXXX-XXXXX): " KEY
+  KEY=""
+  while :; do
+    read -rp "License key (XXXXX-XXXXX-XXXXX-XXXXX-XXXXX): " RAW_KEY
+    KEY=$(ct_clean_input "$RAW_KEY" | tr '[:lower:]' '[:upper:]')
+    if [ -z "$KEY" ]; then
+      echo "  Empty key — please type it again."
+      continue
+    fi
+    break
+  done
   VPS_IP=$(curl -fsS --max-time 10 https://api.ipify.org || curl -fsS --max-time 10 https://ifconfig.me || echo "")
   [ -n "$VPS_IP" ] || fail "Cannot determine VPS public IP (network?)"
   RUNWAY_URL="https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main/module/runway.json"
@@ -123,8 +143,20 @@ fi
 # ── M4: Domain (interactive, never in source) ─────────────────
 if ! done_ms m4_domain; then
   log "Milestone 4: domain check"
-  read -rp "Domain for the panel (A record → this VPS): " DOMAIN
-  [ -n "$DOMAIN" ] || fail "Domain required"
+  DOMAIN=""
+  while :; do
+    read -rp "Domain for the panel (A record → this VPS): " RAW_DOMAIN
+    DOMAIN=$(ct_clean_input "$RAW_DOMAIN" | tr '[:upper:]' '[:lower:]')
+    if [ -z "$DOMAIN" ]; then
+      echo "  Empty domain — please type it again (example: panel.yourdomain.com)."
+      continue
+    fi
+    if ! printf '%s' "$DOMAIN" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$'; then
+      echo "  '$DOMAIN' is not a valid domain name — please type it again."
+      continue
+    fi
+    break
+  done
   VPS_IP=$(cat "$STATE_DIR/vps_ip")
   RES=""
   for i in 1 2 3 4 5; do
@@ -354,14 +386,17 @@ if ! done_ms m7_backend; then
   # Self-healing: if the role already exists (leftover of a previous install whose
   # generated password file is gone), its password is RESET to the current one —
   # otherwise backend.env and PostgreSQL would never match again.
-  if sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='continent'" | grep -q 1; then
-    sudo -u postgres psql -c "ALTER ROLE continent WITH LOGIN PASSWORD '$PG_PASS';" >/dev/null \
+  # cd / first: postgres user cannot traverse /root → without this, psql prints
+  # "could not change directory ... Permission denied" on every call (seen on
+  # the owner VPS, 2026-12-25). Silent AND identical result.
+  if (cd / && sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='continent'") | grep -q 1; then
+    (cd / && sudo -u postgres psql -c "ALTER ROLE continent WITH LOGIN PASSWORD '$PG_PASS';") >/dev/null \
       || fail "cannot update PostgreSQL role password"
   else
-    sudo -u postgres psql -c "CREATE ROLE continent LOGIN PASSWORD '$PG_PASS';" || fail "cannot create PostgreSQL role"
+    (cd / && sudo -u postgres psql -c "CREATE ROLE continent LOGIN PASSWORD '$PG_PASS';") || fail "cannot create PostgreSQL role"
   fi
-  sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='continent'" | grep -q 1 || \
-    sudo -u postgres createdb -O continent continent
+  (cd / && sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='continent'") | grep -q 1 || \
+    (cd / && sudo -u postgres createdb -O continent continent)
   CT_PYTHON=$(cat "$STATE_DIR/python_bin" 2>/dev/null || echo python3)
   "$CT_PYTHON" -m venv /opt/ct-venv || fail "venv failed"
   # The systemd unit runs from /opt/continent-tunnel/backend — the package must
@@ -390,9 +425,10 @@ ENV
   # Super-admin credentials asked HERE (never in repo) — validated, then created
   # BEFORE the service starts so the first request already has a real account.
   while :; do
-    read -rp "Super-admin username (must contain @, e.g. boss@ct): " SA_USER
+    read -rp "Super-admin username (must contain @, e.g. boss@ct): " RAW_SA_USER
+    SA_USER=$(ct_clean_input "$RAW_SA_USER")
     [[ "$SA_USER" == *@* && ${#SA_USER} -ge 4 ]] && break
-    echo "  Invalid: username must contain '@' and be at least 4 characters."
+    echo "  Invalid: username must contain '@' and be at least 4 characters — please type it again."
   done
   while :; do
     read -rsp "Super-admin password (min 6): " SA_PASS; echo
@@ -414,14 +450,31 @@ print("super admin ready")
 PY
   systemctl enable --now continent-backend || fail "backend service failed to start"
 
-  # REAL verification: authenticated round-trip against PostgreSQL (health alone
-  # does not touch the DB and would hide a broken configuration).
-  sleep 2
-  LOGIN=$(curl -fsS -X POST http://127.0.0.1:8000/api/auth/login \
-    -H 'Content-Type: application/json' \
-    -d "{\"username\":\"$SA_USER\",\"password\":\"$SA_PASS\"}" 2>/dev/null)
-  echo "$LOGIN" | grep -q "access_token" \
-    || fail "backend started but login failed (database or secret misconfigured). Check /etc/ct/backend.env and journalctl -u continent-backend"
+  # REAL verification: authenticated round-trip against PostgreSQL.
+  # Real incident (owner VPS, 2026-12-25): a fixed "sleep 2" fired curl BEFORE
+  # uvicorn was listening (~2-3s of imports) → "backend started but login failed"
+  # on a perfectly healthy system. Now: poll /health until the server REALLY
+  # answers (max 60s), then login with retries; a real failure shows the actual
+  # server answer — never a swallowed error.
+  READY=0
+  for i in $(seq 1 60); do
+    if curl -fsS --max-time 2 http://127.0.0.1:8000/health >/dev/null 2>&1; then READY=1; break; fi
+    sleep 1
+  done
+  [ "$READY" = "1" ] || fail "backend never answered on 127.0.0.1:8000 within 60s — run: journalctl -u continent-backend -n 50"
+  LOGIN=""
+  LOGIN_BODY=$(/opt/ct-venv/bin/python -c "import json,sys; print(json.dumps({'username': sys.argv[1], 'password': sys.argv[2]}))" "$SA_USER" "$SA_PASS")
+  for i in 1 2 3; do
+    LOGIN=$(curl -sS --max-time 10 -X POST http://127.0.0.1:8000/api/auth/login \
+      -H 'Content-Type: application/json' \
+      -d "$LOGIN_BODY" 2>&1) || true
+    echo "$LOGIN" | grep -q "access_token" && break
+    sleep 2
+  done
+  if ! echo "$LOGIN" | grep -q "access_token"; then
+    echo "  Server answer was: $LOGIN"
+    fail "backend is up but login failed — run these two commands and read them:  cat /etc/ct/backend.env   and   journalctl -u continent-backend -n 50"
+  fi
   log "Backend verified: super-admin login OK against PostgreSQL"
   milestone m7_backend
 fi
