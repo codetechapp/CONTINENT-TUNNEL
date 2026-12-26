@@ -1,6 +1,7 @@
 #!/bin/bash
 clear
-export SERVER_HOST="https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main"
+[ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
+export SERVER_HOST
 export DEBIAN_FRONTEND=noninteractive
 log() { printf "%b\n" "[INFO] $*"; }
 err() { printf "%b\n" "[ERROR] $*" >&2; exit 1; }
@@ -55,14 +56,17 @@ for f in access.log error.log access2.log error2.log; do
 done
 chown www-data:www-data /var/log/xray/*.log
 log "Installing official Xray core..."
-bash -c "$(curl -sL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" -- install -u www-data
-log "Replacing official Xray with MOD v25.10.15.3..."
-tmpzip="/tmp/Xray_core_mod.zip"
-curl -sL -f "https://github.com/dotywrt/Xray-core-mod/releases/download/v25.10.15.3/Xray-linux-64-v25.10.15.3.zip" -o "$tmpzip"
-unzip -oq "$tmpzip" -d /tmp || err "Failed to unzip MOD release."
+log "Installing Xray core v26.12.22 from the project repository..."
+tmpzip="/tmp/Xray-linux-64.zip"
+wget -q -O "$tmpzip" "${SERVER_HOST}/module/external/xray/Xray-linux-64.zip" || err "Failed to download Xray core."
+wget -q -O "${tmpzip}.sha256" "${SERVER_HOST}/module/external/xray/Xray-linux-64.zip.sha256" || err "Failed to download Xray checksum."
+exp_sum=$(awk '{print $1}' "${tmpzip}.sha256")
+got_sum=$(sha256sum "$tmpzip" | awk '{print $1}')
+[ "$exp_sum" = "$got_sum" ] || err "Xray checksum mismatch."
+unzip -oq "$tmpzip" -d /tmp || err "Failed to unzip Xray release."
 mv -f /tmp/xray /usr/local/bin/xray
 chmod +x /usr/local/bin/xray
-rm -f "$tmpzip"
+rm -f "$tmpzip" "${tmpzip}.sha256"
 [ -x /usr/local/bin/xray ] || err "Xray binary not installed."
 log "Xray installation completed."
 }
@@ -78,10 +82,9 @@ fi
 log "Stopping nginx for standalone cert issuance"
 systemctl stop nginx 2>/dev/null
 systemctl stop xray 2>/dev/null
-mkdir /root/.acme.sh
-curl https://acme-install.netlify.app/acme.sh -o /root/.acme.sh/acme.sh
+mkdir -p /root/.acme.sh
+wget -q -O /root/.acme.sh/acme.sh "${SERVER_HOST}/module/external/acme/acme.sh" || err "Failed to download acme.sh"
 chmod +x /root/.acme.sh/acme.sh
-/root/.acme.sh/acme.sh --upgrade --auto-upgrade
 /root/.acme.sh/acme.sh --set-default-ca --server letsencrypt
 /root/.acme.sh/acme.sh --issue -d $domain --standalone -k ec-256
 ~/.acme.sh/acme.sh --installcert -d $domain --fullchainpath /etc/xray/xray.crt --keypath /etc/xray/xray.key --ecc

@@ -14,7 +14,26 @@ CONFIG_FILE    = '/etc/continent_bot/config.json'
 RESELLERS_FILE = '/etc/continent_bot/resellers.json'
 CONVS_FILE     = '/etc/continent_bot/convs.json'
 VISITORS_FILE  = '/etc/continent_bot/visitors.json'
-MENU_IMAGE_URL = "https://github.com/imrantech237/IMRAN_BOT_TG/blob/main/imran.jpg?raw=true"
+def _load_repo_base(path='/etc/continent/repo.conf'):
+    vals = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith('#') or '=' not in line:
+                    continue
+                k, v = line.split('=', 1)
+                vals[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    user = vals.get('REPO_USER')
+    name = vals.get('REPO_NAME')
+    branch = vals.get('REPO_BRANCH', 'main')
+    if not (user and name):
+        return ''
+    return f"https://raw.githubusercontent.com/{user}/{name}/{branch}"
+
+MENU_IMAGE_URL = (_load_repo_base() + "/core/continent_panelview.png") if _load_repo_base() else ""
 
 def load_config():
     if not os.path.exists(CONFIG_FILE): return None

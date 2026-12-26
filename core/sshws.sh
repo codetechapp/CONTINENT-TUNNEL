@@ -1,7 +1,8 @@
 #!/bin/bash
 clear
 export DEBIAN_FRONTEND=noninteractive
-export SERVER_HOST="https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main"
+[ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
+export SERVER_HOST
 setup_variables() {
 MYIP=$(wget -qO- ipv4.icanhazip.com)
 NET=$(ip -o -4 route show to default | awk '{print $5}')
@@ -85,7 +86,7 @@ systemctl restart dropbear
 }
 configure_stunnel() {
 STUNNEL_VERSION="5.77"
-STUNNEL_URL="https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main/core/stunnel-${STUNNEL_VERSION}.tar.gz"
+STUNNEL_URL="${SERVER_HOST}/core/stunnel-${STUNNEL_VERSION}.tar.gz"
 INSTALL_DIR="/usr/local/bin"
 ETC_DIR="/etc/stunnel5"
 CONF_FILE="$ETC_DIR/stunnel5.conf"
@@ -201,7 +202,7 @@ apt-get -y --purge remove samba* apache2* bind9* sendmail* >/dev/null 2>&1 || tr
 apt-get autoremove -y >/dev/null 2>&1
 history -c
 echo "unset HISTFILE" >> /etc/profile
-rm -f /root/*.pem /root/ssh.sh /root/bbr.sh
+:
 }
 restart_services() {
 systemctl restart nginx || true

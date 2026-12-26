@@ -48,7 +48,7 @@ rm -rf /etc/pps_bot
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${GR}[*] Removing configuration files...${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-rm -rf /etc/xray /etc/slowdns /etc/stunnel5 /root/.acme.sh
+rm -rf /etc/xray /etc/slowdns /etc/stunnel5
 
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${GR}[*] Removing installed packages...${NC}"
@@ -58,7 +58,7 @@ apt-get remove --purge -y nginx dropbear stunnel5 fail2ban 2>/dev/null
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${GR}[*] Cleaning up...${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-rm -f /root/*.sh /root/*.pem /root/domain /etc/version /etc/xray/port_info
+rm -f /etc/version /etc/xray/port_info
 
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${GR}[*] Restoring PATH...${NC}"

@@ -10,8 +10,8 @@ BUFLEN = 4096 * 4
 TIMEOUT = 60
 DEFAULT_HOST = "0.0.0.0:109"
 RESPONSE = (
-    b"HTTP/1.1 200<b><i><font color='blue'> 🜲 CONTINENT TUNNEL</font></b> Connection Established\r\n"
-    b"Proxy-Agent: DotyCat-Proxy\r\n\r\n"
+    ("HTTP/1.1 200<b><i><font color='blue'> 🜲 CONTINENT TUNNEL</font></b> Connection Established\r\n"
+     "Proxy-Agent: CONTINENT-TUNNEL-Proxy\r\n\r\n").encode("utf-8")
 )
 
 

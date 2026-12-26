@@ -7,7 +7,8 @@ export PORT_OVPN_TCP=1194
 export PORT_OVPN_UDP=2200
 export PORT_SQUID=3128
 export PORT_OHP=8000
-export SERVER_HOST="https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main"
+[ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
+export SERVER_HOST
 export DTC=$(ip -o -4 route show to default | awk '{print $5}')
 install_packages() {
 rm /home/vps/public_html/*.ovpn
@@ -32,7 +33,7 @@ http_access deny all
 http_port 8080
 http_port $PORT_SQUID
 coredump_dir /var/spool/squid
-visible_hostname DOTYCAT
+visible_hostname CONTINENT-TUNNEL
 EOF
 sed -i "$MYIP2" "$SQUID_CONF"
 systemctl enable squid
@@ -58,7 +59,7 @@ local FILE=$1
 local PROTO=$2
 local PORT=$3
 cat > /etc/openvpn/${FILE}.ovpn <<-EOF
-setenv FRIENDLY_NAME "OVPN VPN DOTYCAT"
+setenv FRIENDLY_NAME "OVPN VPN CONTINENT TUNNEL"
 setenv CLIENT_CERT 0
 client
 dev tun
@@ -85,7 +86,7 @@ setup_ohp() {
 wget -q -O /usr/local/bin/ohp "${SERVER_HOST}/module/ohp"
 chmod +x /usr/local/bin/ohp
 cat > /etc/openvpn/client-ohp.ovpn <<-EOF
-setenv FRIENDLY_NAME "OHP VPN DOTYCAT"
+setenv FRIENDLY_NAME "OHP VPN CONTINENT TUNNEL"
 setenv CLIENT_CERT 0
 client
 dev tun

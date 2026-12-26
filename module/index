@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>DOTYCAT TUNNEL</title>
+  <title>CONTINENT TUNNEL</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
     body {
@@ -93,7 +93,7 @@
 </head>
 <body>
   <div class="container">
-    <h2>DOTYCAT TUNNEL</h2>
+    <h2>CONTINENT TUNNEL</h2>
     <div class="table-wrapper">
       <table>
         <tr>

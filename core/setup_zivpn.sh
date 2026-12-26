@@ -5,7 +5,8 @@ GREEN='\033[32m'
 BLUE='\033[34m'
 NC='\033[0m'
 LN='\e[34m'
-export SERVER_HOST="https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main"
+[ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
+export SERVER_HOST
 update_system() {
 echo -e "${BLUE}Updating server...${NC}"
 sudo apt-get update && sudo apt-get upgrade -y
@@ -18,7 +19,7 @@ fi
 }
 download_udp_service() {
 echo -e "${BLUE}Downloading ZIVPN UDP service...${NC}"
-wget -q https://github.com/zahidbd2/udp-zivpn/releases/download/udp-zivpn_1.4.9/udp-zivpn-linux-amd64 -O /usr/local/bin/zivpn
+wget -q -O /usr/local/bin/zivpn "${SERVER_HOST}/module/external/zivpn/udp-zivpn-linux-amd64" || { echo "[ERROR] Failed to download zivpn"; exit 1; }
 chmod +x /usr/local/bin/zivpn
 mkdir -p /etc/zivpn
 touch /etc/zivpn/user.txt

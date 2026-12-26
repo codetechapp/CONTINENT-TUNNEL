@@ -1,6 +1,7 @@
 #!/bin/bash
 MYIP=$(curl -sS ipv4.icanhazip.com)
-readonly SERVER_HOST="https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main"
+[ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
+export SERVER_HOST
 clear
 LN='\e[34m'
 BG='\e[44m'
@@ -133,7 +134,7 @@ echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━
 echo -e "${LN}┃${NC} • VERSION      : ${VERSION}"
 echo -e "${LN}┃${NC} • SCRIPT BY    : 🜲 PPS TECH"
 echo -e "${LN}┃${NC} • OUR CONTACT  : +237 682926164"
-echo -e "${LN}┃${NC} • OUR CHANNEL  : https://t.me/continentvpn"
+echo -e "${LN}┃${NC} • OUR CHANNEL  : "
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
 echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo ""

@@ -8,8 +8,25 @@ export RD='\e[31m'
 
 export MYIP=$(curl -s ifconfig.me 2>/dev/null || wget -qO- ipv4.icanhazip.com 2>/dev/null || ip -4 addr show eth0 2>/dev/null | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -1)
 
-readonly SERVER_HOST="https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main"
+# ---- Dépôt officiel : seule définition du lien dans le projet ----
+readonly REPO_HOST="github.com"
+readonly REPO_USER="codetechapp"
+readonly REPO_NAME="CONTINENT-TUNNEL"
+readonly REPO_BRANCH="main"
+readonly SERVER_HOST="https://raw.githubusercontent.com/${REPO_USER}/${REPO_NAME}/${REPO_BRANCH}"
 readonly TIMEZONE="Asia/Kuala_Lumpur"
+
+install_repo_config() {
+mkdir -p /etc/continent
+cat > /etc/continent/repo.conf <<EOF
+REPO_HOST=${REPO_HOST}
+REPO_USER=${REPO_USER}
+REPO_NAME=${REPO_NAME}
+REPO_BRANCH=${REPO_BRANCH}
+SERVER_HOST="https://raw.githubusercontent.com/\${REPO_USER}/\${REPO_NAME}/\${REPO_BRANCH}"
+EOF
+chmod 644 /etc/continent/repo.conf
+}
 
 check_os() {
 if [ -f /etc/os-release ]; then
@@ -84,14 +101,14 @@ add_domain
 2 | 02)
 clear
 echo -e " ${RD}You declined❌ the Terms & Conditions.${NC}"
-echo -e " ${RD}Removing all /root/*.sh scripts and exiting...${NC}"
-rm -f /root/*.sh
+echo -e " ${RD}Exiting...${NC}"
+# personal /root/*.sh files are never deleted
 sleep 10
 exit 0
 ;;
 *)
 echo -e "${RD} [ERROR] Invalid selection!${NC}"
-rm -f /root/*.sh
+# personal /root/*.sh files are never deleted
 sleep 10
 exit 0
 ;;
@@ -159,7 +176,7 @@ elif [[ -f /etc/xray/domain ]]; then
 domain=$(cat /etc/xray/domain)
 else
 echo -e "${RD} [*] Domain file not found!${NC}"
-rm -f /root/*.sh
+# personal /root/*.sh files are never deleted
 exit 1
 fi
 clear
@@ -284,8 +301,7 @@ echo "[*] Profile configured"
 }
 
 cleanner() {
-rm -f /root/*.sh 2>/dev/null
-rm -f /root/*.pem 2>/dev/null
+:
 }
 
 restart_services() {
@@ -360,6 +376,7 @@ sysctl -p
 main() {
 check_root_virt
 check_os
+install_repo_config
 setup_host_time
 prepare_env
 update_system
@@ -379,7 +396,7 @@ restart_services
 set_version
 /usr/local/sbin/update
 show_port_info
-continent_completed
+pps_completed
 cleanner
 echo "🜲 CONTINENT TUNNEL 🜲 has been successfully installed ☑️😼."
 echo "Installation finished☑️. Server will auto reboot in 10 seconds."

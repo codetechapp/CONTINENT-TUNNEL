@@ -100,7 +100,9 @@ mkdir -p /etc/xray
 mkdir -p /usr/local/etc/xray
 if [ ! -f "/root/.acme.sh/acme.sh" ]; then
 echo -e "${LN}┃${NC} acme.sh not found, downloading...${NC}"
-curl https://get.acme.sh | sh
+[ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
+mkdir -p /root/.acme.sh
+wget -q -O /root/.acme.sh/acme.sh "${SERVER_HOST}/module/external/acme/acme.sh" && chmod +x /root/.acme.sh/acme.sh
 else
 echo -e "${LN}┃${NC} acme.sh found, skipping installation.${NC}"
 fi

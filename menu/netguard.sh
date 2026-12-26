@@ -52,10 +52,11 @@ netguard_menu
 setup_core_file() {
 echo -e "${LN}┃${NC} [**] Setting up blocker script..."
 cat >/usr/bin/blocker <<'EOF'
-export TORRENT_HOST="https://raw.githubusercontent.com/dotywrt/block-torrent/main"
-export ADBLOCK_HOST="https://raw.githubusercontent.com/jerryn70/GoodbyeAds/master/Hosts/GoodbyeAds.txt"
-export YT_ADBLOCK="https://raw.githubusercontent.com/jerryn70/GoodbyeAds/master/Extension/GoodbyeAds-YouTube-AdBlock.txt"
-export FILEHOST="https://raw.githubusercontent.com/dotywrt/block-torrent/main"
+[ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
+export TORRENT_HOST="${SERVER_HOST}/module"
+export ADBLOCK_HOST="${SERVER_HOST}/module/external/goodbyeads/GoodbyeAds.txt"
+export YT_ADBLOCK="${SERVER_HOST}/module/external/goodbyeads/GoodbyeAds-YouTube-AdBlock.txt"
+export FILEHOST="${SERVER_HOST}/module"
 wget -q -O /etc/trackers ${FILEHOST}/domains
 IFS=$'\n'
 L=$(/usr/bin/sort /etc/trackers | /usr/bin/uniq)

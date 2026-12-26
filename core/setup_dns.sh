@@ -19,10 +19,12 @@ done
 clear
 echo "Installing Go (golang)..."
 rm -fr /usr/bin/go
-wget -q https://go.dev/dl/go1.22.0.linux-amd64.tar.gz
+wget -q -O go1.22.0.linux-amd64.tar.gz "${SERVER_HOST}/module/external/go/go1.22.0.linux-amd64.tar.gz" || { echo "[ERROR] Failed to download Go"; exit 1; }
+wget -q -O go1.22.0.linux-amd64.tar.gz.sha256 "${SERVER_HOST}/module/external/go/go1.22.0.linux-amd64.tar.gz.sha256" || { echo "[ERROR] Failed to download Go checksum"; exit 1; }
+[ "$(awk '{print $1}' go1.22.0.linux-amd64.tar.gz.sha256)" = "$(sha256sum go1.22.0.linux-amd64.tar.gz | awk '{print $1}')" ] || { echo "[ERROR] Go checksum mismatch"; exit 1; }
 sudo tar -C /usr/local -xzf go1.22.0.linux-amd64.tar.gz
-rm -f /root/go1.22.0.linux-amd64.tar.gz
-echo 'export PATH="/usr/local/go/bin:$PATH:/rere"' > /root/.bashrc
+rm -f go1.22.0.linux-amd64.tar.gz go1.22.0.linux-amd64.tar.gz.sha256
+grep -q '/usr/local/go/bin' /root/.bashrc || echo 'export PATH="/usr/local/go/bin:$PATH"' >> /root/.bashrc
 cd ~ || exit
 source .bashrc
 go version

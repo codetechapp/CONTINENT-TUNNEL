@@ -7,7 +7,7 @@ PASS = ''
 BUFLEN = 4096 * 4
 TIMEOUT = 60
 DEFAULT_HOST = '0.0.0.0:109'
-RESPONSE = b'HTTP/1.1 101<b><i><font color="blue"> 🜲 CONTINENT TUNNEL</font></b> WebSocket Dropbear\r\nContent-Length: 104857600000\r\n\r\n'
+RESPONSE = 'HTTP/1.1 101<b><i><font color="blue"> 🜲 CONTINENT TUNNEL</font></b> WebSocket Dropbear\r\nContent-Length: 104857600000\r\n\r\n'.encode('utf-8')
 
 
 class Server(threading.Thread):

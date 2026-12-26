@@ -77,7 +77,8 @@ EOF
             if [ ! -f /etc/continent_bot/continentbot.py ]; then
                 echo -e "${RD}⚠️  continentbot.py not found in /etc/continent_bot/${NC}"
                 echo -e "${RD}Downloading it now...${NC}"
-                wget -q -O /etc/continent_bot/continentbot.py "https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main/menu/continentbot.py"
+                [ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
+                wget -q -O /etc/continent_bot/continentbot.py "${SERVER_HOST}/menu/continentbot.py"
                 chmod +x /etc/continent_bot/continentbot.py
                 if [ ! -f /etc/continent_bot/continentbot.py ]; then
                     echo -e "${RD}❌ Failed to download continentbot.py${NC}"
