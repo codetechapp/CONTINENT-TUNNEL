@@ -1,4 +1,6 @@
 #!/bin/bash
+[ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
+export SERVER_HOST
 clear
 export LN='\e[34m'
 export BG='\e[44m'
