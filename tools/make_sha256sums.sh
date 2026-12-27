@@ -33,5 +33,12 @@ done
 for f in "${FILES[@]}"; do
     [ -f "$f" ] || { echo "Fichier manquant : $f" >&2; exit 1; }
 done
-sha256sum --text "${FILES[@]}" > SHA256SUMS
+
+# Empreintes calculees sur le contenu normalise LF (identique aux blobs GitHub
+# et aux fichiers telecharges par update.sh, quel que soit le systeme).
+: > SHA256SUMS
+for f in "${FILES[@]}"; do
+    h=$(sed 's/\r$//' "$f" | sha256sum | awk '{print $1}')
+    printf '%s  %s\n' "$h" "$f" >> SHA256SUMS
+done
 echo "SHA256SUMS genere : ${#FILES[@]} fichiers."
