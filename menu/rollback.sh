@@ -1,39 +1,56 @@
 #!/bin/bash
-# CONTINENT TUNNEL - Restaure la sauvegarde creee avant la derniere mise a jour.
-clear
-[ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
-export SERVER_HOST
+# CONTINENT TUNNEL - Rollback : code de la derniere mise a jour ou sauvegarde complete.
+set -u
 BACKUP_DIR=/var/backups/continent
-LN='\e[38;5;39m'
-NC='\e[0m'
-GR='\e[32m'
-RD='\e[31m'
+CLI=/opt/continent/continent_cli.py
+PY=/usr/bin/python3
+[ -x "$PY" ] || PY=$(command -v python3)
 
-echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-echo -e "${LN}┃${NC}         ROLLBACK  🜲 CONTINENT TUNNEL            ${LN}┃${NC}"
-echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
+echo "┏━━━━━━━━━━━━━━━━━━ CONTINENT TUNNEL - ROLLBACK ━━━━━━━━━━━━━━━━━━━━━━━┓"
+echo "┃  [1] Restaurer le code d'avant la derniere mise a jour               ┃"
+echo "┃  [2] Restaurer une sauvegarde complete (base + configuration)         ┃"
+echo "┃  [0] Annuler                                                          ┃"
+echo "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛"
+read -r -p "  Choix : " choice
 
-latest=$(ls -1t "$BACKUP_DIR"/backup-*.tar.gz 2>/dev/null | head -1)
-if [ -z "$latest" ]; then
-    echo -e "${RD}Aucune sauvegarde trouvee dans ${BACKUP_DIR}.${NC}"
-    read -p "Appuyez sur Entree pour revenir... " _
-    exit 1
-fi
-
-echo -e "${GR}Sauvegarde a restaurer : ${latest}${NC}"
-read -p "Restaurer cette sauvegarde ? (yes/no) : " confirm
-if [ "$confirm" != "yes" ] && [ "$confirm" != "y" ]; then
-    echo "Rollback annule."
-    read -p "Appuyez sur Entree pour revenir... " _
-    exit 0
-fi
-
-if tar xzf "$latest" -C /; then
-    systemctl restart continentpanel >/dev/null 2>&1
-    systemctl restart continentbot >/dev/null 2>&1
-    systemctl restart nginx >/dev/null 2>&1
-    echo -e "${GR}Restauration terminee. Services redemarres.${NC}"
-else
-    echo -e "${RD}Echec de la restauration.${NC}"
-fi
-read -p "Appuyez sur Entree pour revenir... " _
+case "$choice" in
+    1)
+        latest=$(ls -1t "$BACKUP_DIR"/update-code-*.tar.gz 2>/dev/null | head -1)
+        if [ -z "$latest" ]; then
+            echo "Aucune sauvegarde de code trouvee."
+            exit 1
+        fi
+        echo "Sauvegarde de code : $latest"
+        read -r -p "Restaurer ce code ? (oui/non) : " c
+        [ "$c" = "oui" ] || [ "$c" = "o" ] || exit 0
+        if tar xzf "$latest" -C /; then
+            systemctl daemon-reload >/dev/null 2>&1
+            systemctl restart continentpanel >/dev/null 2>&1
+            systemctl try-restart continentbot >/dev/null 2>&1
+            [ -f "$CLI" ] && "$PY" "$CLI" apply >/dev/null 2>&1
+            echo "Code precedent restaure."
+        else
+            echo "Echec de la restauration du code."
+        fi
+        ;;
+    2)
+        if [ ! -f "$CLI" ]; then
+            echo "CLI introuvable : $CLI"
+            exit 1
+        fi
+        "$PY" "$CLI" backup list
+        read -r -p "  Nom de l'archive a restaurer (ex: backup-AAAAMMJJ-HHMMSS.tar.gz) : " name
+        [ -n "$name" ] || exit 0
+        read -r -p "  Phrase secrete si archive chiffree (vide sinon) : " pw
+        read -r -p "  Confirmer la restauration de $name ? (oui/non) : " c
+        [ "$c" = "oui" ] || [ "$c" = "o" ] || exit 0
+        if [ -n "$pw" ]; then
+            "$PY" "$CLI" backup restore "$BACKUP_DIR/$name" --passphrase "$pw"
+        else
+            "$PY" "$CLI" backup restore "$BACKUP_DIR/$name"
+        fi
+        ;;
+    *)
+        echo "Annule."
+        ;;
+esac

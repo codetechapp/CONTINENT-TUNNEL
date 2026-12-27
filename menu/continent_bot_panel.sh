@@ -1,59 +1,46 @@
 #!/bin/bash
-# CONTINENT TUNNEL Telegram Bot Panel - Méthode fiable (systemd)
+# CONTINENT TUNNEL - Installation et controle du bot Telegram.
+set -u
+[ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
+SERVER_HOST="${SERVER_HOST:-https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main}"
+BOT_DIR=/etc/continent_bot
 
-clear
-LN='\e[38;5;39m'
-BG='\e[48;5;24m'
-NC='\e[0m'
-GR='\e[32m'
-RD='\e[31m'
+say() { echo "[*] $*"; }
 
-continent_bot_panel() {
-    echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-    echo -e "${LN}┃${NC} ${BG}         🜲 CONTINENT TUNNEL TELEGRAM BOT PANEL     ${NC} ${LN}┃${NC}"
-    echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-    echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
-    echo -e "${LN}┃${NC}"
-    echo -e "${LN}┃${NC} [01] • Install / Configure Telegram Bot"
-    echo -e "${LN}┃${NC} [02] • Stop Telegram Bot"
-    echo -e "${LN}┃${NC} [03] • Bot Status"
-    echo -e "${LN}┃${NC}"
-    echo -e "${LN}┃${NC} [00] • Back to Main Menu"
-    echo -e "${LN}┗━━━━━━━━━━━━━━━━━🜲 CONTINENT TUNNEL.━━━━━━━━━━━━━━━━━━┛${NC}"
-    echo ""
-    read -p " Select option : " tgopt
-    echo ""
-
-    case $tgopt in
-        1 | 01)
-            mkdir -p /etc/continent_bot
-
-            while true; do
-                read -p "Enter your Telegram User ID (numbers only): " TG_USERID
-                if [[ "$TG_USERID" =~ ^[0-9]+$ ]] && [ ${#TG_USERID} -ge 6 ]; then
-                    break
-                else
-                    echo -e "${RD}Invalid User ID! Must be numbers only (min 6 digits).${NC}"
-                fi
-            done
-
-            while true; do
-                read -p "Enter your Bot Token: " TG_TOKEN
-                if [[ "$TG_TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]{30,}$ ]]; then
-                    break
-                else
-                    echo -e "${RD}Invalid Token format! Example: 123456:ABCDEF...${NC}"
-                fi
-            done
-
-            cat > /etc/continent_bot/config.json << EOF
+install_bot() {
+    mkdir -p "$BOT_DIR"
+    local uid token
+    while true; do
+        read -r -p "  Votre identifiant Telegram (chiffres, min 6) : " uid
+        [[ "$uid" =~ ^[0-9]{6,}$ ]] && break
+        echo "  Identifiant invalide."
+    done
+    while true; do
+        read -r -s -p "  Token du bot (cache) : " token; echo
+        [[ "$token" =~ ^[0-9]+:[A-Za-z0-9_-]{30,}$ ]] && break
+        echo "  Format de token invalide."
+    done
+    umask 077
+    cat > "$BOT_DIR/config.json" <<EOF
 {
-    "bot_token": "$TG_TOKEN",
-    "super_admin": $TG_USERID
+    "bot_token": "$token",
+    "super_admin": $uid
 }
 EOF
-
-            cat > /etc/systemd/system/continentbot.service << 'EOF'
+    chmod 600 "$BOT_DIR/config.json"
+    umask 022
+    if [ ! -f "$BOT_DIR/continentbot.py" ]; then
+        say "Telechargement du bot..."
+        mkdir -p "$BOT_DIR/modules" /opt/continent/lib
+        wget -q -O "$BOT_DIR/continentbot.py" "$SERVER_HOST/menu/continentbot.py" || {
+            echo "  Echec du telechargement du bot."; return 1; }
+        for m in __init__ store ports_core xray_conf xray_core configs_core continent_core ssh_core zivpn_core backup_core telegram_api system_core admin_core; do
+            wget -q -O "/opt/continent/lib/$m.py" "$SERVER_HOST/module/$m.py"
+            wget -q -O "$BOT_DIR/modules/$m.py" "$SERVER_HOST/module/$m.py"
+        done
+    fi
+    chmod +x "$BOT_DIR/continentbot.py"
+    cat > /etc/systemd/system/continentbot.service <<'EOF'
 [Unit]
 Description=CONTINENT TUNNEL Telegram Bot
 After=network.target
@@ -67,67 +54,36 @@ ExecStart=/usr/bin/python3 -u /etc/continent_bot/continentbot.py
 Restart=always
 RestartSec=10
 KillMode=process
+NoNewPrivileges=true
+PrivateTmp=true
 StandardOutput=journal
 StandardError=journal
 
 [Install]
 WantedBy=multi-user.target
 EOF
-
-            if [ ! -f /etc/continent_bot/continentbot.py ]; then
-                echo -e "${RD}⚠️  continentbot.py not found in /etc/continent_bot/${NC}"
-                echo -e "${RD}Downloading it now...${NC}"
-                [ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
-                wget -q -O /etc/continent_bot/continentbot.py "${SERVER_HOST}/menu/continentbot.py"
-                chmod +x /etc/continent_bot/continentbot.py
-                if [ ! -f /etc/continent_bot/continentbot.py ]; then
-                    echo -e "${RD}❌ Failed to download continentbot.py${NC}"
-                    read -p "Press Enter to return... "
-                    clear
-                    continent_bot_panel
-                    return
-                fi
-                echo -e "${GR}✅ continentbot.py downloaded successfully${NC}"
-            fi
-
-            systemctl daemon-reload
-            systemctl enable --now continentbot.service
-
-            echo -e "${GR}✅ Telegram Bot configured and started!${NC}"
-            echo -e "${GR}Check status with: systemctl status continentbot${NC}"
-            read -p "Press Enter to return... "
-            clear
-            menu
-            ;;
-
-        2 | 02)
-            systemctl stop continentbot.service 2>/dev/null
-            systemctl disable continentbot.service 2>/dev/null
-            echo -e "${GR}✅ Telegram Bot stopped and disabled.${NC}"
-            read -p "Press Enter to return... "
-            clear
-            menu
-            ;;
-
-        3 | 03)
-            echo -e "${LN}┏━━━━━━━━━━━━━━━━━🜲 CONTINENT TUNNEL.━━━━━━━━━━━━━━━━━━┓${NC}"
-            systemctl status continentbot.service --no-pager -l
-            echo -e "${LN}┗━━━━━━━━━━━━━━━━━🜲 CONTINENT TUNNEL.━━━━━━━━━━━━━━━━━━┛${NC}"
-            read -p "Press Enter to return... "
-            clear
-            continent_bot_panel
-            ;;
-
-        0 | 00)
-            clear
-            menu
-            ;;
-
-        *)
-            clear
-            continent_bot_panel
-            ;;
-    esac
+    systemctl daemon-reload
+    systemctl enable --now continentbot >/dev/null 2>&1 || true
+    systemctl restart continentbot || { echo "  Echec du demarrage du bot."; return 1; }
+    echo "  Bot configure et demarre. Super admin : $uid"
+    echo "  Le bot partage la meme base que le panel et le terminal."
 }
 
-continent_bot_panel
+while true; do
+    echo "┏━━━━━━━━━━━━━━━━━━ CONTINENT TUNNEL - BOT TELEGRAM ━━━━━━━━━━━━━━━━━━┓"
+    echo "┃  [1] Installer / configurer le bot                                   ┃"
+    echo "┃  [2] Redemarrer le bot                                               ┃"
+    echo "┃  [3] Etat du bot                                                     ┃"
+    echo "┃  [0] Retour au menu principal                                        ┃"
+    echo "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛"
+    read -r -p "  Choix : " opt
+    case "$opt" in
+        1|01) install_bot; read -r -p "  Entree pour continuer..." _ ;;
+        2|02) systemctl restart continentbot && echo "  Bot redemarre." || echo "  Echec."
+              read -r -p "  Entree pour continuer..." _ ;;
+        3|03) systemctl status continentbot --no-pager -l 2>/dev/null | head -20
+              read -r -p "  Entree pour continuer..." _ ;;
+        0|00) exec /usr/local/sbin/menu ;;
+        *) ;;
+    esac
+done

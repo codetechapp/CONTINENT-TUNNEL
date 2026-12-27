@@ -1,132 +1,238 @@
-# 🜲 CONTINENT TUNNEL
+# 🜲 CONTINENT TUNNEL — 🜲 PPS TECH 🜲
 
-- 🜲 CONTINENT TUNNEL is — Free Script
-This script is provided free of charge and may be used without a license or domain/IP registration. It is intended for testing purposes only. The author and distributor accept no responsibility for losses, damages, or legal issues arising from its use. Use at your own risk.
+**Auto Script By Continent Team**
 
-### TELEGRAM
-- https://t.me/free_surf_by_imran
+Script d'installation et de gestion de tunnels/VPN pour VPS Debian/Ubuntu.
+Le panel web, le bot Telegram et le terminal partagent **le meme backend**
+(base SQLite unique `/etc/continent/continent.db`), les memes donnees et les
+memes controles de droits.
 
-## Default Ports
+> Le projet est fourni tel quel, sans garantie. Utilisation legale uniquement.
+> Les tests de ce depot sont locaux (aucun VPS reel n'a ete utilise).
 
-### SSH reel (natif)
-| Service  | Port | Note |
-|----------|------|------|
-| OpenSSH  | 22   | SSH natif uniquement (pas de WS) |
-| Dropbear | 109, 143 | SSH natif |
-| Stunnel5 | 447, 777, 442 | TLS -> 109, TLS -> 22, TLS -> 1194 (OVPN) |
+## Installation (commande unique)
 
-### Partage du port 443 / 80 (nginx, TLS par chemin)
-| Service | Transport | Chemin | Backend local |
-|---------|-----------|--------|---------------|
-| SSH WS / WSS | WebSocket | `/` | 127.0.0.1:2080 -> 127.0.0.1:109 |
-| VLESS | WebSocket | `/vless` | 127.0.0.1:14016 |
-| VMESS | WebSocket | `/vmess` | 127.0.0.1:23456 |
-| Trojan | WebSocket | `/trws` | 127.0.0.1:25432 |
-| SOCKS / SS | WebSocket | `/ssws` | 127.0.0.1:30300 |
-| VLESS | gRPC | `/vless-grpc` | 127.0.0.1:24456 |
-| VMESS | gRPC | `/vmess-grpc` | 127.0.0.1:31234 |
-| Trojan | gRPC | `/trojan-grpc` | 127.0.0.1:33456 |
-| SOCKS / SS | gRPC | `/ss-grpc` | 127.0.0.1:30310 |
-| Panel web | HTTPS | `/panel/` | 127.0.0.1:8787 |
-| Fichiers OVPN | HTTPS | `/public/` | /home/vps/public_html/ |
+Sur un VPS Debian/Ubuntu frais, en root :
 
-- Le 443 public est tenu par nginx seul. Xray ecoute uniquement en local (127.0.0.1).
-- `/panel` redirige vers `/panel/`. Le panel n'est jamais expose en HTTP.
-- TLS sur 443, non-TLS sur 80 (memes chemins).
+```bash
+wget -O /root/continent.sh https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main/continent.sh && chmod +x /root/continent.sh && /root/continent.sh
+```
 
-### Autres services
-| Service | Port |
-|---------|------|
-| OpenVPN TCP / UDP | 1194 / 2200 |
-| OHP | 8000 |
-| Squid Proxy | 3128, 8080 |
-| SlowDNS | 53/udp -> 5300 -> 22 |
-| ZIVPN UDP | 5667 (5660-5670 rediriges) |
-| UDP Custom | 36712 |
-| BadVPN UDP | 7100, 7200, 7300 |
-| DNS | 443 |
+### Precautions avant installation
 
-## Scripts
-- Tous les scripts `.sh` du depot sont en clair (pas d'obfuscation, pas de `eval`), sauf `menu/expiry.sh`, `menu/trojan.sh` et `menu/domain.sh` qui restent obfusques.
+- Utilisez un VPS **dedie et vide** (les scripts moteurs installent nginx, Xray,
+  Dropbear, Stunnel, OpenVPN, ZIVPN, etc.).
+- Le domaine saisi doit deja pointer (enregistrement DNS A) vers l'IP du VPS.
+- Lisez les conditions : refuser arrete l'installation sans aucune modification.
+- L'installation ne modifie pas `PATH`, `HOME`, `SHELL`, `LANG`, `TERM`, `USER`
+  et ne supprime jamais vos fichiers personnels de `/root` (dont `/root/*.sh`).
+- Les identifiants du proprietaire du panel sont ecrits dans
+  `/opt/continent_panel/credentials.txt` (`chmod 600`, root uniquement).
+- Le bot Telegram s'installe ensuite avec la commande `continent_bot_panel`
+  (option 19 du menu). Il demande votre identifiant Telegram et le token du bot.
 
-## Info:  
-- ✅ All working: The tunnel works fully without issues.  
-- ⚠️ Partial: Some features (e.g., SSH over WebSocket) may not work properly.  
+### Apres installation
 
-## Ubuntu:
-- 20 ✅ All working
-- 22 ✅ All working
-- 24 ✅ All working
+- Terminal : `menu` ou `continent` (les deux ouvrent le menu principal).
+- Panel web : `https://<domaine>/panel/` (HTTPS uniquement, ecoute locale 8787).
+- Commandes directes : `ssh`, `vless`, `vmess`, `trojan`, `socks`, `zivpn`,
+  `port`, `domain`, `expiry`, `log`, `continent_bot_panel`, `update`,
+  `rollback`, `uninstall`.
 
-## Debian:
-- 10 ✅ All working
-- 11 ✅ All working
-- 12 ✅ All working
+## Terminal
 
-## Installation
- 
-<pre>
-<code>wget -O /root/continent.sh https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main/continent.sh && chmod +x /root/continent.sh && /root/continent.sh</code>
-</pre>
+Console Python unique (`/opt/continent/console.py`), cadres alignes qui
+s'adaptent a la largeur du terminal, repli ASCII (`CONTINENT_ASCII=1`),
+couleurs bleu ocean.
 
-## OS REINSTALL
-<pre><code>curl -O https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main/reinstall.sh && bash reinstall.sh Debian 10</code></pre>
+Sections : protocoles (SSH/WS, VLESS, VMess, Trojan, Shadowsocks, SOCKS, HTTP,
+WireGuard, Hysteria 2, MASQUE, ZIVPN, UDP Custom), tous les comptes,
+configurations (ports/PATH), ports & pare-feu, utilisateurs/roles/quotas,
+services, panel (identifiants proprietaire), bot Telegram, journaux,
+sauvegardes/restauration, domaine, mise a jour, rollback, desinstallation,
+redemarrage du VPS.
 
-### Known Bugs (will fix later, too lazy now ☑️)
-- Active user count for Xray (VLESS, VMess, Trojan, SOCKS) not displayed correctly
-- Automatic deletion of expired accounts not working
+- Chaque protocole : creer, lister, rechercher, detail (liens de connexion),
+  renouveler, suspendre, reactiver, supprimer, quota trafic, mot de passe
+  (SSH/UDP/ZIVPN). Les formulaires s'adaptent au protocole.
+- Aucune confirmation n'est demandee sauf pour les actions destructives.
+- Les erreurs du moteur sont affichees ; aucun faux succes.
 
-## PANEL WEB (HTTPS 443)
+## Panel web
 
-- URL : `https://<domaine>/panel/`
-- Le panel ecoute en local sur `127.0.0.1:8787` et n'est accessible que via nginx en HTTPS (port 443).
-- Identifiants generes a l'installation : `/opt/continent_panel/credentials.txt` (chmod 600).
-- Roles : `owner` (tout gerer, y compris les utilisateurs du panel) et `reseller` (creer, renouveler, supprimer des comptes dans la limite de ses jours max).
-- Le panel utilise les memes modules que le bot Telegram (`ssh_core`, `xray_core`, `zivpn_core`, `system_core`).
-- Session : cookie `HttpOnly`, `Secure`, `SameSite=Strict`. Mots de passe stockes en PBKDF2-SHA256.
+SPA bleu ocean clair (degrade, bulles, cartes en verre, coins arrondis, sans
+Canvas), servie par `continentpanel.py` derriere nginx en HTTPS.
 
-## MISE A JOUR ET ROLLBACK
+- Connexion, creation de compte adaptee au protocole, toast de succes puis
+  fiche detail devant avec boutons copier par champ et bouton fermer.
+- Noms de clients cliquables, aucune donnee JSON brute.
+- Toutes les actions passent par `POST /api/<action>` avec en-tete
+  `X-Requested-With: continentpanel`, `Content-Type: application/json`, cookie
+  de session `HttpOnly; Secure; SameSite=Strict`.
+- Droits verifies cote serveur (pas seulement masques dans l'interface) :
+  `owner`, `admin`, `reseller`, `sub_reseller`, `client`.
+- Protection : PBKDF2-SHA256, verrouillage apres 5 echecs/5 min, CSRF,
+  echappement (construction DOM par `textContent`), validation, audit.
 
-- Mise a jour : commande `update` (sauvegarde automatique avant modification dans `/var/backups/continent/`, 5 dernieres conservees).
-- Rollback : commande `rollback` (restaure la derniere sauvegarde et redemarre les services).
+## Bot Telegram
 
-## PANEL VIEW
+Bot d'administration synchronise avec le panel et le terminal.
 
-<img src="core/continent_panelview.png" alt="Panel View - CONTINENT TUNNEL" width="600" height="750">
+- Utilisateurs Telegram persistants (id, noms, username, premiere/derniere
+  interaction, autorisation) ; une seule notification au super admin a la
+  premiere visite, meme apres redemarrage ou doublon.
+- Utilisateur non autorise : demande d'acces (message libre) + contact
+  proprietaire, une seule notification anti-spam ; le super admin accepte ou
+  refuse (l'acceptation cree un utilisateur panel associe).
+- Bouton **Messagerie** : liste/recherche d'utilisateurs, fiche, ouverture
+  d'une conversation, envoi, historique, reponse, cloture. Une conversation
+  cloturee ne recoit plus de reponses ; les echecs d'envoi (utilisateur
+  bloque, etc.) sont enregistres et jamais signales comme succes.
+- Toutes les fonctions d'administration par role (owner, admin, reseller,
+  sub_reseller) avec les memes quotas et controles que le panel.
 
-## Changelog
+## Protocoles Xray
 
-### 📅 [2026-10-10]
-- Initial script release
+Protocoles : VLESS, VMess, Trojan, Shadowsocks, SOCKS, HTTP, WireGuard,
+Hysteria 2, MASQUE, Tunnel (configuration seulement, sans comptes).
+TUN n'est pas implemente (absent de cette version de Xray).
 
-### 📅 [2026-10-10]
-- Added support for custom multipath
-- Fixed gRPC connection issues
-- Updated Nginx configuration (single file)
-- Fixed issue where user data could not be saved to JSON file
-- Added automatic blocking of torrent sites (BitTorrent traffic, trackers, etc.)  
-- Added automatic blocking of adult (pornographic) sites  
-- Added ad-blocking functionality (ads, popups, tracking scripts)
-- Add new ports for VMESS & VLESS.
-- Support custom paths or no path for a specific port.
-- Remove NetGuard, Use Default host blocker
-- Remove Xray multi-path on ports 443 and 80
-- Added OpenVPN support (TCP / UDP / SSL)
-- Added Squid Proxy (3128 / 8080)
-- Added OHP (Open HTTP Puncher) over TCP
+Transports : RAW, XHTTP, XDrive, mKCP, gRPC, WebSocket, HTTPUpgrade,
+Hysteria, MASQUE.
+Securites : none, TLS, REALITY (combinaisons validees selon la documentation
+officielle Xray, matrice dans `store.XRAY_MATRIX` et `xray_conf.validate_config`).
 
-### 📅 [2026-10-10]
-- Added support for ZIVPN panel
-- Added support for SlowDNS 
-- Fixed bug in SSH WebSocket
-- Fixed bug in SlowDNS
-- Added support for UDP Custom
-- Added auto delete expiry account
-- Fix Stunnel5
-- Fix Dropbear
-- Fix ZiVpn
-- Upgrade XRAY (Xray-Core-v25.10.15.3)
-- Debugging My Lazy Brain.👍
-- Fix SSH WebSocket (support lates os)
+| Protocole | Transports (securites) |
+|-----------|------------------------|
+| VLESS | raw (none,tls,reality), xhttp (none,tls,reality), xdrive (none,tls), mkcp (none,tls), grpc (none,tls,reality), websocket (none,tls), httpupgrade (none,tls), hysteria (tls), masque (tls) |
+| VMess | raw, xhttp, grpc (none,tls,reality), mkcp (none,tls), websocket, httpupgrade (none,tls), hysteria (tls) |
+| Trojan | raw, xhttp, grpc (none,tls,reality), mkcp, websocket, httpupgrade (none,tls), hysteria (tls) |
+| Shadowsocks | raw, xhttp, grpc (none,tls,reality), mkcp, websocket, httpupgrade (none,tls) |
+| SOCKS | raw, websocket, grpc, httpupgrade, xhttp (none,tls) |
+| HTTP | raw, xhttp, grpc (none,tls,reality), mkcp, websocket, httpupgrade (none,tls) |
+| WireGuard | none (none) |
+| Hysteria 2 | hysteria (tls) |
+| MASQUE | masque (tls) |
+| Tunnel | raw, xhttp, websocket, grpc, httpupgrade, mkcp (none) |
 
-BY 🜲 CONTINENT TUNNEL
+- La configuration Xray complete est generee depuis la base dans
+  `/etc/xray/config.json` (JSON valide, teste par `xray run -test` si le binaire
+  est present) ; l'ancien format a marqueurs est migre automatiquement.
+- Les routes nginx des configurations partageant 443/80 sont generees dans
+  `/etc/nginx/conf.d/continent_routes.conf` et incluses par `nginx.conf`.
+- Le PATH est modifiable depuis le terminal et le panel (pas depuis le bot),
+  avec validation (vide, `/`, doublon, caracteres interdits) ; le changement
+  conserve les comptes et indique le nombre de comptes a mettre a jour cote
+  client.
+
+## Ports
+
+- OpenSSH : 22/tcp (toujours 22). Dropbear : 109, 143/tcp par defaut,
+  configurables (jamais 22 ; conflit explique si 22 est demande).
+- Stunnel5 : 447, 777, 442/tcp. nginx : 80/443/tcp (partage par PATH).
+- OpenVPN : 1194/tcp, 2200/udp. OHP : 8000/tcp. Squid : 3128, 8080/tcp.
+- SlowDNS : 53/udp et 53/tcp. ZIVPN : 5667/udp. UDP Custom : 36712/udp.
+- BadVPN : 7100, 7200, 7300/udp. Panel : 127.0.0.1:8787/tcp.
+- Xray API : 127.0.0.1:10085/tcp. Backend SSH WS : 127.0.0.1:2080/tcp.
+
+Le terminal et le panel distinguent port configure, port en ecoute (`ss`) et
+regles de pare-feu calculees, avec verification des conflits TCP/UDP separes
+(443/tcp et 443/udp peuvent coexister).
+
+## Comptes, roles et quotas
+
+- Roles : `owner` (tout), `admin`, `reseller`, `sub_reseller`, `client`.
+- Quotas distincts : jours recus, distribues (sous-revendeurs), consommes,
+  restants, comptes actifs / limite ; jamais « illimite » pour un quota limite.
+  Operations atomiques (`BEGIN IMMEDIATE`) : pas de quota negatif, pas de
+  double creation, pas de depassement concurrent.
+- Comptes : creation, liste, recherche, detail, edition, renouvellement,
+  suspension, reactivation, suppression (moteur reel), quota trafic, dates,
+  statut, configuration, createur. Suppression/suspension retirent reellement
+  le client du moteur ; un echec du moteur annule l'operation.
+
+## Sauvegarde et restauration
+
+- Reservees au proprietaire (`owner`).
+- Archive `backup-AAAAMMJJ-HHMMSS.tar.gz` ou `.tar.gz.enc` (AES-256-CBC,
+  PBKDF2 via openssl). Manifeste avec `format_version` et SHA-256 par fichier.
+- Contenu : base (comptes, utilisateurs, quotas, configurations, reglages,
+  historique, demandes d'acces, messages) et configuration Xray. Les mots de
+  passe des utilisateurs ne sont stockes qu'en PBKDF2 (jamais en clair) ; le
+  fichier de configuration du bot (token) et les fichiers de cle TLS ne sont
+  pas inclus. L'archive non chiffree contient encore les secrets clients et
+  les cles moteur necessaires a la restauration : utilisez une phrase secrete
+  pour la chiffrer.
+- Restauration : verification d'integrite, confirmation, sauvegarde prealable
+  automatique, adaptation au nouveau serveur (domaine conserve, configurations
+  en conflit de port desactivees, certificats absents signales), rapport final,
+  et retour arriere de la base si l'application echoue.
+- Limite : la migration vers un autre VPS necessite de reinstaller les moteurs
+  (script d'installation), puis restaurer la sauvegarde ; les certificats TLS
+  et le token du bot ne sont pas inclus.
+
+## Mise a jour, rollback, desinstallation
+
+- `update` : sauvegarde code + base, telechargement dans un dossier temporaire,
+  verification syntaxique (Python et shell), installation, migrations,
+  redemarrage cible (panel, bot si actif, Xray, reload nginx), controle sante
+  (`/api/health`, JSON Xray, `nginx -t`), rollback automatique en cas d'echec.
+- `rollback` : restaure le code d'avant la derniere mise a jour ou une
+  sauvegarde complete (avec confirmation).
+- `uninstall` : supprime uniquement les services, commandes, unites systemd et
+  fichiers du projet ; ne supprime pas les paquets systeme, ne touche pas a
+  `PATH` et ne supprime jamais `/root/*.sh` ni les sauvegardes.
+
+## Structure du depot
+
+- `continent.sh` : installateur.
+- `module/` : backend unifie (`store.py`, `continent_core.py`, `xray_core.py`,
+  `xray_conf.py`, `configs_core.py`, `ports_core.py`, `ssh_core.py`,
+  `zivpn_core.py`, `backup_core.py`, `telegram_api.py`, `continent_cli.py`),
+  moteurs de scripts existants (`system_core.py`, `admin_core.py`), services et
+  fichiers systeme.
+- `menu/` : `continentpanel.py` (panel), `continentbot.py` (bot),
+  `console.py` (terminal) et commandes shell claires (plus aucun script
+  obfusque ni `eval`).
+- `core/` : scripts d'installation des moteurs (Xray, SSH WS, VPN, ZIVPN,
+  SlowDNS, UDP, validation).
+- `tests/` : tests locaux (`test_core.py`, `test_panel_api.py`, `test_bot.py`,
+  `test_console.py`).
+
+## Tests locaux effectues
+
+- `tests/test_core.py` : 15 tests (base, roles, quotas, comptes Xray/SSH,
+  configurations, PATH, ports, sauvegarde/restauration chiffree, Telegram).
+- `tests/test_panel_api.py` : 5 tests (session, CSRF, erreurs, actions API).
+- `tests/test_bot.py` : 7 tests (premiere visite, demande d'acces, creation,
+  liste/detail/suspension/suppression, recherche, messagerie/cloture/echecs,
+  roles et demandes).
+- `tests/test_console.py` : 5 tests (cadres UTF-8/ASCII, creation via menu,
+  ports, routes nginx, CLI).
+- Verification `bash -n` sur les scripts shell, `py_compile` sur les fichiers
+  Python, `nginx -t` local (nginx 1.26 Windows) sur `module/nginx.conf` avec
+  routes generees, validation JSON de la configuration Xray.
+
+## Limites connues (non verifiees sur VPS reel)
+
+- Aucun test sur un VPS reel ni avec les vrais binaires Xray/OpenVPN/etc. ;
+  les moteurs et services restent a valider sur la machine cible.
+- Le binaire Xray du depot n'a pas ete execute ici ; la generation JSON est
+  validee structurellement et par les tests locaux.
+- Non implementes dans le backend unifie : TUN, Hysteria 1, IKEv2/IPsec, L2TP,
+  PPTP, SSTP, OpenConnect. OpenVPN, SlowDNS et les autres services restent
+  installes par les scripts moteurs existants et presents dans la carte des
+  ports, mais leur gestion de comptes n'est pas encore integree a la base
+  unifiee.
+- Le bot Telegram n'a ete teste qu'avec un faux client Telegram local (aucun
+  appel reel a l'API Telegram).
+- La migration d'une sauvegarde vers un autre VPS adapte la base et les
+  configurations, mais les certificats TLS et le token du bot sont a regenerer.
+
+## Historique
+
+- 2026-12 : backend unifie SQLite, panel ocean, bot complet, terminal cadre,
+  sauvegarde/restauration, mise a jour sure, scripts obfusques remplaces.
+- 2026-10-10 : version initiale du script.
+
+By 🜲 PPS TECH 🜲 — Auto Script By Continent Team
