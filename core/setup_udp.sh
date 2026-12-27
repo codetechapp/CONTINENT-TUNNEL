@@ -12,13 +12,17 @@ for p in wget unzip; do
 done
 
 mkdir -p "$UDP_DIR"
+UDP_SHA="2a1b5584c7947feb5a02e847e09795751024f63ce7137a353c2b9c2a4282d636"
 tmp_bin=$(mktemp /tmp/udp-custom.XXXXXX)
-if wget -q -O "$tmp_bin" "${SERVER_HOST}/module/udp-custom-linux-amd64"; then
+if wget -q --timeout=30 --tries=3 -O "$tmp_bin" "${SERVER_HOST}/module/udp-custom-linux-amd64"; then
     chmod 755 "$tmp_bin"
-    if [ -s "$tmp_bin" ]; then
+    got=$(sha256sum "$tmp_bin" 2>/dev/null | awk '{print $1}')
+    if [ -s "$tmp_bin" ] && [ "$got" = "$UDP_SHA" ]; then
         install -m 755 "$tmp_bin" "$UDP_DIR/udp-custom"
+    elif [ -x "$UDP_DIR/udp-custom" ]; then
+        echo "[WARN] Somme SHA-256 udp-custom incorrecte ($got) : binaire existant conserve."
     else
-        echo "[WARN] udp-custom telecharge vide."
+        echo "[WARN] Somme SHA-256 udp-custom incorrecte ($got)."
     fi
 else
     echo "[WARN] Telechargement udp-custom impossible."
