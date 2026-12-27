@@ -178,7 +178,11 @@ echo "    Mise a jour requise        : $([ "$REQUIRED" = "1" ] && echo oui || ec
 echo ""
 
 # 2. Licence : les mises a jour protegees sont refusees si la licence est invalide.
-if [ -f "$LIB/license_core.py" ] && [ -f /etc/continent/license.key ]; then
+if [ -f "$LIB/license_core.py" ]; then
+    if [ ! -f /etc/continent/license.key ]; then
+        echo "ECHEC: mise a jour refusee (licence absente)."
+        exit 1
+    fi
     if ! python3 - <<'PY'
 import sys
 
@@ -403,8 +407,8 @@ if [ -n "$DOMAIN" ]; then
         rollback_update
     fi
 fi
-if [ -f "$LIB/license_core.py" ] && [ -f /etc/continent/license.key ]; then
-    python3 - <<'PY' >/dev/null 2>&1 || { err "Licence invalide apres mise a jour."; rollback_update; }
+if [ -f "$LIB/license_core.py" ]; then
+    python3 - <<'PY' >/dev/null 2>&1 || { err "Licence absente ou invalide apres mise a jour."; rollback_update; }
 import sys
 
 sys.path.insert(0, "/opt/continent/lib")
