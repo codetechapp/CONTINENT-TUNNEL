@@ -43,7 +43,7 @@ printf '%s\n' "$NSDOMAIN" > /etc/slowdns/nsdomain
 printf '%s\n' "$NSDOMAIN" > /root/nsdomain
 if [ ! -x /etc/slowdns/dns-server ]; then
     tmp=$(mktemp -d /tmp/dnstt-build.XXXXXX)
-    if git clone --depth 1 https://www.bamsoftware.com/git/dnstt.git "$tmp/dnstt" >/dev/null 2>&1 && \
+    if git clone https://www.bamsoftware.com/git/dnstt.git "$tmp/dnstt" >/dev/null 2>&1 && \
        ( cd "$tmp/dnstt/dnstt-server" && GOFLAGS=-mod=mod "$GO" build -o dnstt-server . ) >/dev/null 2>&1; then
         install -m 755 "$tmp/dnstt/dnstt-server" /etc/slowdns/dns-server
         echo "[OK] dnstt-server compile."
