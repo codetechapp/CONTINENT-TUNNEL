@@ -615,7 +615,14 @@ def _cli(argv):
         res = check(force_remote=True)
         ok, msg = maybe_auto_uninstall(res, dry_run="--dry-run" in argv)
         print(msg)
-        return 0 if ok else 1
+        # Service systemd : code 0 si aucune action n'est requise (licence valide,
+        # pas encore due, source indisponible, simulation), 1 seulement en cas d'echec reel.
+        if ok or res.get("valid") or not res.get("uninstall_due"):
+            return 0
+        low = msg.lower()
+        if "non requise" in low or "deja" in low or "annulee" in low or "simulee" in low:
+            return 0
+        return 1
     print("Usage: license_core.py check|validate|activate|status|guard|auto-uninstall "
           "[--key CLE] [--force] [--json] [--dry-run]")
     return 2

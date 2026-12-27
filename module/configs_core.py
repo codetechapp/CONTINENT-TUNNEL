@@ -47,20 +47,49 @@ def describe_applied(cfg):
     return "%s:%d (%s)" % (cfg["listen"], int(cfg["port"]), cfg["protocol"])
 
 
+def _own_xray_ports():
+    """Ports deja ecoutes par NOTRE Xray (config active) : pas un conflit externe."""
+    ports = set()
+    try:
+        with open(store.XRAY_CONFIG, "r", encoding="utf-8") as f:
+            doc = json.load(f)
+        for ib in doc.get("inbounds") or []:
+            try:
+                ports.add(int(ib.get("port")))
+            except (TypeError, ValueError):
+                continue
+    except Exception:
+        pass
+    return ports
+
+
 def _check_ports(cfg, exclude_id=None):
     proto_net = _transport_proto(cfg["protocol"], cfg["transport"])
+    own_ports = _own_xray_ports()
+
+    def _external(conflicts):
+        # Un socket en ecoute sur un port deja servi par notre propre Xray
+        # (restauration sur le meme serveur) n'est pas un conflit.
+        out = []
+        for c in conflicts:
+            if (str(c.get("service", "")).startswith("socket en ecoute")
+                    and int(c.get("port") or 0) in own_ports):
+                continue
+            out.append(c)
+        return out
+
     if cfg["expose"] == "nginx":
         # Le port local ne doit pas etre pris par un autre service.
         local = ports_core.find_conflicts(cfg["port"], proto_net, cfg["listen"],
                                           exclude_config_id=exclude_id)
-        local = [c for c in local if not c["service"].startswith("nginx")]
+        local = [c for c in _external(local) if not c["service"].startswith("nginx")]
         if local:
             return local
         # Le port public est tenu par nginx (partage par chemin autorise).
         return []
     conflicts = ports_core.find_conflicts(cfg["port"], proto_net, cfg["listen"],
                                           exclude_config_id=exclude_id)
-    bad = [c for c in conflicts if not (c.get("can_share") and cfg["expose"] == "nginx")]
+    bad = [c for c in _external(conflicts) if not (c.get("can_share") and cfg["expose"] == "nginx")]
     return bad
 
 

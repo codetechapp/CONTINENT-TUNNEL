@@ -463,6 +463,22 @@ class CoreTests(unittest.TestCase):
         self.assertTrue(core.resume_account(root, "zivpn", "ziv1")[0])
         self.assertTrue(core.delete_account(root, "zivpn", "ziv1")[0])
 
+    def test_own_xray_port_not_conflict(self):
+        import configs_core
+        cfg = {"protocol": "vless", "transport": "websocket", "expose": "nginx",
+               "port": 14016, "listen": "127.0.0.1"}
+        fake = [{"service": "socket en ecoute (127.0.0.1)", "port": 14016, "proto": "tcp",
+                 "listen": "127.0.0.1", "can_share": False}]
+        os.makedirs(os.path.dirname(configs_core.store.XRAY_CONFIG), exist_ok=True)
+        with open(configs_core.store.XRAY_CONFIG, "w", encoding="utf-8") as f:
+            json.dump({"inbounds": [{"port": 14016}]}, f)
+        with mock.patch.object(configs_core.ports_core, "find_conflicts", return_value=fake):
+            self.assertEqual(configs_core._check_ports(cfg), [])
+        other = dict(cfg, port=19999)
+        with mock.patch.object(configs_core.ports_core, "find_conflicts",
+                               return_value=[dict(fake[0], port=19999)]):
+            self.assertEqual(len(configs_core._check_ports(other)), 1)
+
     def test_ssh_engine_chpasswd_format(self):
         import ssh_core
         cmds = []
