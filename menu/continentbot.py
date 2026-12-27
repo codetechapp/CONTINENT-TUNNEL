@@ -84,6 +84,36 @@ def actor_of(uid):
     return core.tg_role(uid)
 
 
+def license_gate(chat_id=None, call=None):
+    """Garde-fou licence : suspend les actions du bot si la licence n'est pas valide."""
+    try:
+        import license_core
+        ok, res = license_core.guard()
+    except Exception as exc:
+        ok, res = False, {"valid": False, "status": "unverified", "message": str(exc)}
+    if ok:
+        return True
+    text = ("🔒 <b>Licence %s</b>\n\n%s\n\nExpiration : %s\nClé : %s\n\n"
+            "Les fonctionnalités protégées sont suspendues. Contactez le propriétaire "
+            "pour prolonger la licence." % (
+                esc(res.get("status", "invalide")), esc(res.get("message", "")),
+                esc(res.get("expires") or "-"), esc(res.get("key") or "-")))
+    if call is not None:
+        try:
+            bot.answer_callback_query(call.id, "Licence invalide ou expiree")
+        except Exception:
+            pass
+        try:
+            show(call, text, markup=kb([[back_home_btn()]]))
+        except Exception:
+            pass
+    elif chat_id:
+        try:
+            bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb([[back_home_btn()]]))
+        except Exception:
+            pass
+    return False
+
 def back_home_btn():
     return btn("🏠 Menu principal", "home")
 
@@ -214,6 +244,8 @@ def send_unauthorized(chat_id, uid):
 
 @bot.message_handler(commands=["start"])
 def cmd_start(message):
+    if not license_gate(message.chat.id):
+        return
     register_tg_user(message.from_user)
     pending.pop(message.from_user.id, None)
     send_state.pop(message.from_user.id, None)
@@ -226,11 +258,14 @@ def cmd_start(message):
 
 @bot.message_handler(commands=["menu"])
 def cmd_menu(message):
+    return
     cmd_start(message)
 
 
 @bot.message_handler(commands=["setbrand"])
 def cmd_setbrand(message):
+    if not license_gate(message.chat.id):
+        return
     if message.from_user.id != SUPER_ADMIN:
         return
     args = message.text.split(None, 1)
@@ -253,6 +288,8 @@ def cmd_setbrand(message):
 
 @bot.callback_query_handler(func=lambda c: c.data == "home")
 def cb_home(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     register_tg_user(call.from_user)
     actor = actor_of(call.from_user.id)
     if not actor:
@@ -269,6 +306,8 @@ def cb_home(call):
 
 @bot.callback_query_handler(func=lambda c: c.data == "cancel")
 def cb_cancel(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     pending.pop(call.from_user.id, None)
     send_state.pop(call.from_user.id, None)
     actor = actor_of(call.from_user.id)
@@ -281,6 +320,8 @@ def cb_cancel(call):
 
 @bot.callback_query_handler(func=lambda c: c.data == "profile")
 def cb_profile(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -305,6 +346,8 @@ def cb_profile(call):
 
 @bot.callback_query_handler(func=lambda c: c.data == "stats")
 def cb_stats(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -327,6 +370,8 @@ def cb_stats(call):
 
 @bot.callback_query_handler(func=lambda c: c.data == "audit")
 def cb_audit(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor or actor["role"] not in ("owner", "admin"):
         return
@@ -346,6 +391,8 @@ def cb_audit(call):
 
 @bot.callback_query_handler(func=lambda c: c.data in ("ask_access", "contact_owner"))
 def cb_ask_access(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     register_tg_user(call.from_user)
     uid = call.from_user.id
     pending[uid] = {"type": "access_request", "contact": call.data == "contact_owner"}
@@ -355,6 +402,8 @@ def cb_ask_access(call):
 
 
 def _handle_access_message(message):
+    if not license_gate(message.chat.id):
+        return
     uid = message.from_user.id
     ok, res = core.tg_request_access(uid, message.text)
     if not ok:
@@ -383,6 +432,8 @@ def _handle_access_message(message):
 
 @bot.callback_query_handler(func=lambda c: c.data == "reqs")
 def cb_requests(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor or actor["role"] not in ("owner", "admin"):
         return
@@ -405,6 +456,8 @@ def cb_requests(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("ar:"))
 def cb_access_resolve(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor or actor["role"] != "owner":
         bot.answer_callback_query(call.id, "⛔ Réservé au propriétaire.")
@@ -431,6 +484,8 @@ def cb_access_resolve(call):
 
 @bot.callback_query_handler(func=lambda c: c.data == "admins")
 def cb_admins(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor or actor["role"] != "owner":
         bot.answer_callback_query(call.id, "⛔ Réservé au propriétaire.")
@@ -450,6 +505,8 @@ def cb_admins(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("tu:"))
 def cb_tg_user(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor or actor["role"] != "owner":
         return
@@ -480,6 +537,8 @@ def cb_tg_user(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("setr:"))
 def cb_set_role(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor or actor["role"] != "owner":
         bot.answer_callback_query(call.id, "⛔ Réservé au propriétaire.")
@@ -499,6 +558,8 @@ def cb_set_role(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("revoke:"))
 def cb_revoke(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor or actor["role"] != "owner":
         return
@@ -521,6 +582,8 @@ def _require_msg_admin(uid):
 
 @bot.callback_query_handler(func=lambda c: c.data == "msg")
 def cb_msg_panel(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = _require_msg_admin(call.from_user.id)
     if not actor:
         bot.answer_callback_query(call.id, "⛔ Accès réservé.")
@@ -540,6 +603,8 @@ def cb_msg_panel(call):
 
 @bot.callback_query_handler(func=lambda c: c.data == "msearch")
 def cb_msg_search(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = _require_msg_admin(call.from_user.id)
     if not actor:
         return
@@ -565,6 +630,8 @@ def _show_user_matches(chat_id, actor, term):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("muser:"))
 def cb_msg_user(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = _require_msg_admin(call.from_user.id)
     if not actor:
         return
@@ -608,6 +675,8 @@ def _conversation_view(tg_id, conv_id):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("mconv:"))
 def cb_conv_open(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = _require_msg_admin(call.from_user.id)
     if not actor:
         return
@@ -624,6 +693,8 @@ def cb_conv_open(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("mwrite:"))
 def cb_conv_write(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = _require_msg_admin(call.from_user.id)
     if not actor:
         return
@@ -641,6 +712,8 @@ def cb_conv_write(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("mreply:"))
 def cb_conv_reply(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = _require_msg_admin(call.from_user.id)
     if not actor:
         return
@@ -657,6 +730,8 @@ def cb_conv_reply(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("mclose:"))
 def cb_conv_close(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = _require_msg_admin(call.from_user.id)
     if not actor:
         return
@@ -671,6 +746,8 @@ def cb_conv_close(call):
 
 
 def _send_admin_message(message, state):
+    if not license_gate(message.chat.id):
+        return
     uid = message.from_user.id
     text = (message.text or "").strip()
     if not text:
@@ -716,6 +793,8 @@ def _send_admin_message(message, state):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("p:"))
 def cb_proto(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -751,6 +830,8 @@ def cb_proto(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("add:"))
 def cb_add(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -777,6 +858,8 @@ def cb_add(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("cfgsel:"))
 def cb_cfgsel(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -797,6 +880,8 @@ def _ask_username(chat_id, uid, proto, config_id):
 
 
 def _step_create(message):
+    if not license_gate(message.chat.id):
+        return
     uid = message.from_user.id
     st = pending.get(uid)
     if not st:
@@ -928,6 +1013,8 @@ def _fmt_bytes(n):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("ls:"))
 def cb_list(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -958,6 +1045,8 @@ def _client_by_id(cid):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("dt:"))
 def cb_detail(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -973,6 +1062,8 @@ def cb_detail(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("sr:"))
 def cb_search(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -984,6 +1075,8 @@ def cb_search(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("rnl:"))
 def cb_renew_list(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -996,6 +1089,8 @@ def cb_renew_list(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("dll:"))
 def cb_delete_list(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -1008,6 +1103,8 @@ def cb_delete_list(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("rn:"))
 def cb_renew(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -1046,6 +1143,8 @@ def _do_renew(message, st):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("sp:"))
 def cb_suspend(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -1063,6 +1162,8 @@ def cb_suspend(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("rs:"))
 def cb_resume(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -1080,6 +1181,8 @@ def cb_resume(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("qt:"))
 def cb_quota(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -1096,6 +1199,8 @@ def cb_quota(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("dl:"))
 def cb_delete(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -1110,6 +1215,8 @@ def cb_delete(call):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("dlc:"))
 def cb_delete_confirm(call):
+    if not license_gate(call.message.chat.id if getattr(call, 'message', None) else None, call=call):
+        return
     actor = actor_of(call.from_user.id)
     if not actor:
         return
@@ -1133,6 +1240,8 @@ def cb_delete_confirm(call):
 # ---------------------------------------------------------------------------
 
 def _step_account_input(message):
+    if not license_gate(message.chat.id):
+        return
     uid = message.from_user.id
     st = pending.get(uid)
     if not st:
@@ -1186,6 +1295,8 @@ def _step_account_input(message):
 
 
 def _handle_incoming_user_text(message):
+    if not license_gate(message.chat.id):
+        return
     """Message libre d'un utilisateur (réponse à une conversation ou contact)."""
     uid = message.from_user.id
     actor = actor_of(uid)
@@ -1221,6 +1332,8 @@ def _handle_incoming_user_text(message):
 
 @bot.message_handler(content_types=["text"])
 def message_dispatcher(message):
+    if not license_gate(message.chat.id):
+        return
     uid = message.from_user.id
     if message.text.startswith("/"):
         return

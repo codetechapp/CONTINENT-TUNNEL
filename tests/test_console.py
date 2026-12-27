@@ -26,6 +26,9 @@ for k, v in {
     "CONTINENT_NO_RESTART": "1",
     "CONTINENT_NO_SYNC": "1",
     "CONTINENT_NO_COLOR": "1",
+    "CONTINENT_LICENSE_BASE_URL": "file:///" + ROOT.replace("\\", "/") + "/tests/fixtures/source_a",
+    "CONTINENT_PUBLIC_IP": "107.175.221.209",
+    "CONTINENT_UPDATE_URL": "file:///" + ROOT.replace("\\", "/") + "/update.json",
 }.items():
     os.environ[k] = v
 sys.path.insert(0, os.path.join(ROOT, "module"))
@@ -34,6 +37,7 @@ sys.path.insert(0, os.path.join(ROOT, "menu"))
 import configs_core  # noqa: E402
 import console  # noqa: E402
 import continent_core as core  # noqa: E402
+import license_core  # noqa: E402
 import store  # noqa: E402
 import xray_core  # noqa: E402
 
@@ -110,6 +114,8 @@ class ConsoleTests(unittest.TestCase):
         store.init_db()
         xray_core.ensure_defaults()
         core.ssh_core = FakeSSH()
+        res = license_core.check(key="TESTT-TESTT-TESTT-TESTT-TESTT", force_remote=True)
+        assert res.get("valid"), res
 
     def test_01_frames_aligned_utf8_and_ascii(self):
         for mode in ("0", "1"):
@@ -130,18 +136,20 @@ class ConsoleTests(unittest.TestCase):
         os.environ.pop("CONTINENT_TERM_WIDTH", None)
 
     def test_02_menu_creates_ssh_and_vless(self):
-        # Menu principal -> [01] SSH -> creer un compte
+        # Menu principal -> Categorie 1 -> [01] SSH -> [01] Creer un compte
         out = run_with_inputs(
-            ["1", "3", "alice", "pass1234", "30", "0", "", "13", "0"],
+            ["1", "1", "01", "alice", "", "30", "0", "",
+             "", "02", "", "0", "0", "4"],
             console.Console().main_menu)
         self.assertIn("COMPTE CREE", out)
         self.assertIn("alice", out)
         row = store.query_one("SELECT * FROM clients WHERE proto='ssh' AND username='alice'")
         self.assertIsNotNone(row)
         self.assertEqual(row["status"], "active")
-        # Menu principal -> [02] VLESS -> creer un compte (config par defaut)
+        # Menu principal -> Categorie 1 -> [02] VLESS -> [01] Creer -> config 1
         out = run_with_inputs(
-            ["2", "4", "1", "bob", "30", "100", "", "13", "0"],
+            ["1", "2", "01", "1", "bob", "30", "100", "", "",
+             "0", "0", "4"],
             console.Console().main_menu)
         self.assertIn("bob", out)
         c = store.query_one("SELECT * FROM clients WHERE proto='vless' AND username='bob'")
@@ -158,10 +166,64 @@ class ConsoleTests(unittest.TestCase):
 
     def test_03_ports_section(self):
         os.environ["CONTINENT_ASCII"] = "1"
-        out = run_with_inputs(["4"], lambda: console.Console().ports_menu())
+        out = run_with_inputs(["0"], lambda: console.Console().ports_menu())
         self.assertIn("PORTS & PARE-FEU", out)
         self.assertIn("Dropbear", out)
         self.assertIn("OpenSSH", out)
+        os.environ["CONTINENT_ASCII"] = "0"
+
+    def test_03b_clear_uses_real_terminal_clear(self):
+        class TTY:
+            def __init__(self):
+                self.data = ""
+
+            def isatty(self):
+                return True
+
+            def write(self, s):
+                self.data += s
+
+            def flush(self):
+                pass
+        tty = TTY()
+        old = sys.stdout
+        sys.stdout = tty
+        try:
+            console.clear_screen()
+        finally:
+            sys.stdout = old
+        self.assertIn("\033[2J", tty.data)
+        self.assertIn("\033[H", tty.data)
+        self.assertIn("\033[3J", tty.data)
+
+    def test_03c_invalid_input_stops_after_three_tries(self):
+        out = run_with_inputs(["x", "", "zzz", ""], console.Console().main_menu)
+        self.assertIn("Trop de saisies invalides", out)
+        self.assertIn("Choix invalide", out)
+
+    def test_03d_license_gate_blocks_terminal(self):
+        os.environ["CONTINENT_LICENSE_KEY"] = "SUSPN-SUSPN-SUSPN-SUSPN-SUSPN"
+        try:
+            out = run_with_inputs(["3"], console.Console().main_menu)
+        finally:
+            os.environ.pop("CONTINENT_LICENSE_KEY", None)
+        self.assertIn("LICENCE CONTINENT TUNNEL", out)
+        self.assertIn("suspended", out)
+        self.assertNotIn("MENU PRINCIPAL", out)
+
+    def test_03e_all_sections_open_without_crash(self):
+        os.environ["CONTINENT_ASCII"] = "1"
+        con = console.Console()
+        for name in ("users_menu", "quotas_menu", "resellers_menu", "statistics_menu",
+                     "system_info_menu", "security_menu", "installation_menu",
+                     "backup_menu", "restore_menu", "update_menu", "rollback_menu",
+                     "panel_menu", "bot_menu", "domain_menu", "certs_menu", "nodes_menu",
+                     "services_menu", "logs_menu", "firewall_menu", "paths_menu",
+                     "configs_menu", "accounts_center"):
+            inputs = ["", "0"] if name == "accounts_center" else ["0"]
+            with self.subTest(section=name):
+                out = run_with_inputs(inputs, getattr(con, name))
+                self.assertTrue(len(out) > 0, name)
         os.environ["CONTINENT_ASCII"] = "0"
 
     def test_04_routes_generation(self):

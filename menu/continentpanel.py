@@ -170,6 +170,12 @@ def do_action(user, action, data):
         return core.set_dropbear_ports(actor, data.get("ports", ""))
     if action == "domain_set":
         return core.set_domain(actor, data.get("domain", ""))
+    if action == "cert_info":
+        return core.cert_status(actor)
+    if action == "cert_issue":
+        return core.cert_ensure(actor, data.get("domain") or None)
+    if action == "cert_renew":
+        return core.cert_renew(actor)
     if action == "status":
         return core.system_status(actor)
     if action == "service_action":
@@ -245,8 +251,33 @@ def do_action(user, action, data):
             store.audit(actor["username"], actor["role"], "tg_message", str(c["tg_id"]), "ok")
             return True, "Message envoye."
     if action == "tg_mark_blocked":
+        if not core.can(actor["role"], "telegram.manage"):
+            raise PermissionError("Acces refuse.")
         core.tg_mark_blocked(data.get("tg_id"), bool(data.get("blocked")))
+        store.audit(actor["username"], actor["role"], "tg_mark_blocked", str(data.get("tg_id")),
+                    "ok")
         return True, "Statut mis a jour."
+    if action == "license_status":
+        import license_core
+        res = license_core.cached_status()
+        return True, res
+    if action == "license_check":
+        import license_core
+        res = license_core.check(force_remote=True)
+        if res.get("uninstall_due"):
+            _ok, msg = license_core.maybe_auto_uninstall(res)
+            res["auto_uninstall"] = msg
+        store.audit(actor["username"], actor["role"], "license_check", res.get("status", ""),
+                    "ok" if res.get("valid") else "echec", res.get("message", "")[:200])
+        return True, res
+    if action == "update_status":
+        return core.update_status(actor, fetch=True)
+    if action == "update_apply":
+        core._require(actor, "*")
+        import update_core
+        ok_u, msg = update_core.auto_update()
+        store.audit(actor["username"], actor["role"], "update_apply", "", "ok" if ok_u else "echec", msg[:200])
+        return ok_u, msg
     raise ValueError("Action inconnue.")
 
 
@@ -432,6 +463,40 @@ pre.log{
 .pick:hover{background:#fff;box-shadow:0 6px 16px rgba(3,105,161,.12)}
 .pick.active{border-color:var(--sky);box-shadow:0 0 0 2px rgba(14,165,233,.22)}
 .mono{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+/* --- finitions bleu ocean : reflets, gouttes d'eau, cartes vivantes --- */
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.55;
+  background:
+    radial-gradient(ellipse 13px 21px at 9% 22%,rgba(255,255,255,.75),rgba(255,255,255,0) 70%),
+    radial-gradient(ellipse 9px 15px at 26% 64%,rgba(255,255,255,.6),rgba(255,255,255,0) 70%),
+    radial-gradient(ellipse 16px 26px at 48% 14%,rgba(255,255,255,.55),rgba(255,255,255,0) 72%),
+    radial-gradient(ellipse 10px 17px at 71% 52%,rgba(255,255,255,.65),rgba(255,255,255,0) 70%),
+    radial-gradient(ellipse 14px 22px at 90% 80%,rgba(255,255,255,.55),rgba(255,255,255,0) 72%);
+  animation:floaty 13s ease-in-out infinite alternate;}
+@keyframes floaty{from{transform:translateY(0) scale(1)}to{transform:translateY(-16px) scale(1.03)}}
+.layout,.login-wrap,.toasts,.modal-root{position:relative;z-index:1}
+.card{transition:transform .2s ease,box-shadow .2s ease}
+.card:hover{box-shadow:0 14px 38px rgba(3,105,161,.15),inset 0 1px 0 rgba(255,255,255,.9)}
+.stat{transition:transform .2s ease,box-shadow .2s ease}
+.stat:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(3,105,161,.16)}
+.toast{backdrop-filter:blur(8px)}
+.login-card{position:relative;overflow:hidden}
+.login-card::after{content:"";position:absolute;right:-40px;bottom:-52px;width:150px;height:150px;border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,rgba(125,211,252,.45),rgba(14,165,233,.05) 70%,transparent);pointer-events:none}
+.lic-lines{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.lic-line{display:flex;gap:10px;align-items:baseline;background:rgba(255,255,255,.65);border:1px solid var(--line);
+  border-radius:12px;padding:8px 11px;font-size:13px}
+.lic-line b{min-width:140px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+.lic-line span{word-break:break-word;font-weight:600;flex:1}
+.spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;
+  border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(max-width:640px){
+  .topbar{flex-wrap:wrap;padding:12px 14px 4px}
+  .content{padding:8px 14px 22px}
+  table{display:block;overflow-x:auto}
+  .card{padding:14px;border-radius:16px}
+  .lic-line{flex-direction:column;gap:2px}
+}
 </style></head>
 <body>
 <div id="loginView" class="login-wrap">
@@ -445,6 +510,18 @@ pre.log{
       <button class="btn" type="submit">Se connecter</button>
     </div>
   </form>
+</div>
+<div id="licenseView" class="login-wrap hidden">
+  <div class="login-card" style="max-width:560px">
+    <div class="logo">🜲</div>
+    <h1>CONTINENT TUNNEL</h1>
+    <p class="sub">🜲 PPS TECH 🜲 — Licence</p>
+    <div id="licenseBody"></div>
+    <div class="row" style="margin-top:14px">
+      <button id="licenseCheck" class="btn" type="button">Verifier maintenant</button>
+      <button id="licenseLogout" class="btn ghost" type="button">Se deconnecter</button>
+    </div>
+  </div>
 </div>
 <div id="appView" class="layout hidden">
   <aside class="sidebar" id="sidebar">
@@ -479,10 +556,38 @@ async function api(action,data){
     body:JSON.stringify(data||{})});
   if(r.status===401){showLogin();throw new Error('Non connecte');}
   let j;try{j=await r.json()}catch(e){throw new Error('Reponse invalide')}
+  if(j&&j.locked){showLicense(j.license||{valid:false,status:'unverified',message:j.error});throw new Error(j.error||'Licence invalide')}
   if(!j.ok)throw new Error(j.error||'Erreur');
   return j.data;
 }
-function showLogin(){$('appView').classList.add('hidden');$('loginView').classList.remove('hidden')}
+function showLogin(){$('appView').classList.add('hidden');$('licenseView').classList.add('hidden');$('loginView').classList.remove('hidden')}
+function showLicense(lic){
+  lic=lic||{};
+  $('appView').classList.add('hidden');$('loginView').classList.add('hidden');$('licenseView').classList.remove('hidden');
+  const box=$('licenseBody');clear(box);
+  const map={valid:['Valide','ok'],expired:['Expiree','danger'],ip_denied:['IP non autorisee','danger'],unknown_key:['Cle inconnue','danger'],suspended:['Suspendue','danger'],unverified:['Non verifiee','warn'],invalid_format:['Format invalide','danger'],missing:['Absente','danger']};
+  const st=map[lic.status]||[lic.status||'Inconnue','warn'];
+  const top=h('div','row');top.style.justifyContent='center';top.appendChild(badge(st[0],st[1]));box.appendChild(top);
+  const lines=h('div','lic-lines');
+  const add=(k,v)=>{const r=h('div','lic-line');r.appendChild(h('b','',k));r.appendChild(h('span','',v||'-'));lines.appendChild(r)};
+  add('Expiration',(lic.expires||'-')+(lic.days_left!==null&&lic.days_left!==undefined?(' ('+lic.days_left+' j)'):''));
+  add('Cle',lic.key||'-');add('IP du serveur',lic.ip||'-');add('IP autorisees',(lic.ips||[]).join(', ')||'-');
+  add('Source',lic.source||'-');add('Derniere verification',lic.last_check_at||'-');
+  if(lic.customer)add('Client',lic.customer);
+  box.appendChild(lines);
+  if(lic.message)box.appendChild(h('div','empty',lic.message));
+  if(lic.expired_since&&lic.status==='expired')box.appendChild(h('div','empty','Expiration constatee en ligne depuis le '+lic.expired_since+'. Une prolongation publiee sur la source centrale reactive automatiquement le service.'));
+  box.appendChild(h('div','empty','Les fonctionnalites protegees sont suspendues tant que la licence n\'est pas valide. Les donnees restent intactes.'));
+}
+$('licenseCheck').onclick=async()=>{
+  const b=$('licenseCheck');b.disabled=true;b.textContent='Verification...';
+  try{const lic=await api('license_check');
+    if(lic.valid){toast('Licence validee','ok');$('licenseView').classList.add('hidden');await startApp();}
+    else{showLicense(lic);toast(lic.message||'Licence invalide','err');}
+  }catch(e){toast(e.message,'err')}
+  finally{b.disabled=false;b.textContent='Verifier maintenant'}
+};
+$('licenseLogout').onclick=logout;
 function closeModal(){$('modalRoot').classList.remove('open');clear($('modalBox'))}
 function openModal(title,bodyNode,actions){
   const box=$('modalBox');clear(box);
@@ -542,15 +647,22 @@ function logout(){
 }
 /* ---------- navigation ---------- */
 const NAV={
-  owner:[['dashboard','Tableau de bord'],['accounts','Comptes'],['configs','Configurations'],['ports','Ports & pare-feu'],['users','Utilisateurs & quotas'],['telegram','Messagerie Telegram'],['audit','Journal'],['backups','Sauvegardes'],['services','Services'],['panel','Panel & domaine'],['profile','Mon profil']],
+  owner:[['dashboard','Tableau de bord'],['accounts','Comptes'],['configs','Configurations'],['ports','Ports & pare-feu'],['users','Utilisateurs & quotas'],['telegram','Messagerie Telegram'],['audit','Journal'],['backups','Sauvegardes'],['services','Services'],['panel','Panel, domaine & certificats'],['license','Licence & systeme'],['profile','Mon profil']],
   admin:[['dashboard','Tableau de bord'],['accounts','Comptes'],['configs','Configurations'],['ports','Ports & pare-feu'],['telegram','Messagerie Telegram'],['audit','Journal'],['profile','Mon profil']],
-  reseller:[['dashboard','Tableau de bord'],['accounts','Mes comptes'],['configs','Configurations'],['ports','Ports & pare-feu'],['users','Sous-revendeurs & quota'],['telegram','Messagerie Telegram'],['profile','Mon profil']],
+  reseller:[['dashboard','Tableau de bord'],['accounts','Mes comptes'],['configs','Configurations'],['ports','Ports & pare-feu'],['users','Sous-revendeurs & quota'],['profile','Mon profil']],
   sub_reseller:[['dashboard','Tableau de bord'],['accounts','Mes comptes'],['configs','Configurations'],['ports','Ports & pare-feu'],['profile','Mon profil']],
   client:[['dashboard','Tableau de bord'],['accounts','Mes comptes'],['profile','Mon profil']]
 };
 async function startApp(){
-  try{S.me=await api('profile')}catch(e){showLogin();return}
-  $('loginView').classList.add('hidden');$('appView').classList.remove('hidden');
+  try{
+    const lic=await api('license_status');
+    if(!lic.valid){showLicense(lic);return;}
+    S.me=await api('profile');
+  }catch(e){
+    if(!$('licenseView').classList.contains('hidden'))return;
+    showLogin();return;
+  }
+  $('loginView').classList.add('hidden');$('licenseView').classList.add('hidden');$('appView').classList.remove('hidden');
   $('whoBadge').textContent=S.me.username+' · '+roleLabel(S.me.role);
   S.catalog=await api('catalog');
   buildNav();
@@ -575,7 +687,7 @@ async function go(section){
   try{
     const fn={dashboard:renderDashboard,accounts:renderAccounts,configs:renderConfigs,ports:renderPorts,
       users:renderUsers,telegram:renderTelegram,audit:renderAudit,backups:renderBackups,services:renderServices,
-      panel:renderPanel,profile:renderProfile}[section];
+      panel:renderPanel,license:renderLicense,profile:renderProfile}[section];
     if(fn)await fn(c);
   }catch(e){clear(c);const d=h('div','card empty','Erreur: '+e.message);c.appendChild(d)}
 }
@@ -1258,6 +1370,99 @@ async function renderPanel(c){
   const ok=h('button','btn','Enregistrer le domaine');ok.type='button';
   ok.onclick=async()=>{ok.disabled=true;try{const r=await api('domain_set',{domain:inp.value.trim()});toast(r,'ok')}catch(e){toast(e.message,'err');ok.disabled=false}};
   dc.appendChild(ok);c.appendChild(dc);
+  const cc=h('div','card');cc.appendChild(h('h3','','Certificat TLS (Let\'s Encrypt / acme.sh)'));
+  const cinfo=h('div','', '');cc.appendChild(cinfo);
+  const cacts=h('div','actions');cacts.style.marginTop='10px';
+  const bRef=h('button','btn ghost sm','Verifier le certificat');bRef.type='button';
+  const bIss=h('button','btn sm','Emettre / renouveler (Let\'s Encrypt)');bIss.type='button';
+  const bRen=h('button','btn amber sm','Renouveler maintenant (acme)');bRen.type='button';
+  [bRef,bIss,bRen].forEach(b=>cacts.appendChild(b));
+  const cstat=badge('Verification...','warn');cacts.insertBefore(cstat,bRef);
+  cc.appendChild(cacts);
+  c.appendChild(cc);
+  async function loadCert(){
+    clear(cinfo);cinfo.appendChild(h('div','empty','Chargement...'));
+    try{
+      const ci=await api('cert_info');clear(cinfo);
+      const lines=h('div','lic-lines');
+      const add=(k,v)=>{const r=h('div','lic-line');r.appendChild(h('b','',k));r.appendChild(h('span','',v===undefined||v===null||v===''?'-':String(v)));lines.appendChild(r)};
+      add('Domaine',ci.domain);add('Valide',ci.valid?'Oui':'Non');add('Correspond au domaine',ci.matches_domain?'Oui':'Non');
+      add('Expire le',ci.not_after);add('Jours restants',ci.days_left);add('Sujet',ci.subject);add('Emetteur',ci.issuer);add('Fichier',ci.cert);
+      cinfo.appendChild(lines);
+      if(ci.error)cinfo.appendChild(h('div','empty',ci.error));
+      cstat.textContent=ci.valid&&ci.matches_domain?'Certificat valide':'Certificat a corriger';
+      cstat.className='badge '+(ci.valid&&ci.matches_domain?'ok':'warn');
+    }catch(e){clear(cinfo);cinfo.appendChild(h('div','empty',e.message))}
+  }
+  bRef.onclick=()=>loadCert();
+  bIss.onclick=()=>confirmBox('Certificat TLS','Demander ou renouveler le certificat Let\'s Encrypt pour le domaine courant ? Cette operation peut prendre quelques dizaines de secondes.',async()=>{
+    bIss.disabled=true;bIss.innerHTML='<span class="spin"></span>Emission...';
+    try{const r=await api('cert_issue',{domain:inp.value.trim()});toast(r.message||r,'ok');await loadCert();}catch(e){toast(e.message,'err')}
+    finally{bIss.disabled=false;bIss.textContent='Emettre / renouveler (Let\'s Encrypt)'}
+  },'Lancer');
+  bRen.onclick=()=>confirmBox('Renouvellement','Forcer le renouvellement du certificat avec acme.sh ?',async()=>{
+    bRen.disabled=true;bRen.innerHTML='<span class="spin"></span>Renouvellement...';
+    try{const r=await api('cert_renew');toast(r.message||r,'ok');await loadCert();}catch(e){toast(e.message,'err')}
+    finally{bRen.disabled=false;bRen.textContent='Renouveler maintenant (acme)'}
+  },'Renouveler');
+  ok.onclick=async()=>{
+    ok.disabled=true;
+    try{const r=await api('domain_set',{domain:inp.value.trim()});toast(r,'ok');await loadCert();}
+    catch(e){toast(e.message,'err')}
+    ok.disabled=false;
+  };
+  await loadCert();
+}
+/* ---------- licence & systeme ---------- */
+async function renderLicense(c){
+  const lic=await api('license_status');
+  const card=h('div','card');card.appendChild(h('h3','','Licence CONTINENT TUNNEL'));
+  const map={valid:['Valide','ok'],expired:['Expiree','danger'],ip_denied:['IP non autorisee','danger'],unknown_key:['Cle inconnue','danger'],suspended:['Suspendue','danger'],unverified:['Non verifiee','warn'],invalid_format:['Format invalide','danger'],missing:['Absente','danger']};
+  const st=map[lic.status]||[lic.status||'Inconnue','warn'];
+  const lines=h('div','lic-lines');
+  const add=(k,v)=>{const r=h('div','lic-line');r.appendChild(h('b','',k));r.appendChild(h('span','',v===undefined||v===null||v===''?'-':String(v)));lines.appendChild(r)};
+  add('Statut',st[0]);add('Expiration',(lic.expires||'-')+(lic.days_left!==null&&lic.days_left!==undefined?(' ('+lic.days_left+' j)'):''));
+  add('Cle',lic.key);add('Client',lic.customer);add('IP du serveur',lic.ip);add('IP autorisees',(lic.ips||[]).join(', '));
+  add('Source',lic.source);add('Derniere verification',lic.last_check_at);
+  if(lic.remote_error)add('Note reseau',lic.remote_error);
+  if(lic.expired_since)add('Expiration constatee depuis',lic.expired_since);
+  card.appendChild(lines);
+  if(lic.message)card.appendChild(h('div','empty',lic.message));
+  card.appendChild(h('div','empty','La cle privee de signature reste hors du depot. La source centrale est verifiee regulierement (cache signe local en cas de panne reseau).'));
+  const chk=h('button','btn','Verifier la licence maintenant');chk.type='button';
+  chk.onclick=async()=>{chk.disabled=true;chk.innerHTML='<span class="spin"></span>Verification...';try{const r=await api('license_check');toast(r.message||('Licence: '+r.status),r.valid?'ok':'err');if(!r.valid)showLicense(r);else go('license');}catch(e){toast(e.message,'err');chk.disabled=false;chk.textContent='Verifier la licence maintenant'}};
+  const row=h('div','row');row.appendChild(chk);card.appendChild(row);c.appendChild(card);
+  const up=await api('update_status');
+  const uc=h('div','card');uc.appendChild(h('h3','','Mises a jour'));
+  const ul=h('div','lic-lines');
+  const uadd=(k,v)=>{const r=h('div','lic-line');r.appendChild(h('b','',k));r.appendChild(h('span','',v===undefined||v===null||v===''?'-':String(v)));ul.appendChild(r)};
+  uadd('Version installee',up.installed);uadd('Version disponible',up.error?'inconnue':up.available);
+  uadd('Version minimale autorisee',up.minimum_version);uadd('Mise a jour obligatoire',up.mandatory?'Oui':'Non');
+  uadd('Mise a jour requise',up.update_required?'Oui':'Non');uadd('Canal',up.channel);uadd('Publiee le',up.released);
+  uadd('Notes',up.notes);uadd('Source',up.source);uadd('Verifie le',up.checked_at);
+  uc.appendChild(ul);
+  if(up.error)uc.appendChild(h('div','empty',up.error));
+  if(up.update_available){
+    const ba=h('button','btn amber','Appliquer la mise a jour '+up.available);ba.type='button';
+    ba.onclick=()=>confirmBox('Mise a jour','Une sauvegarde et un rollback automatique sont effectues. Le panel et les services concernes peuvent redemarrer pendant l\'operation. Continuer ?',async()=>{
+      ba.disabled=true;ba.innerHTML='<span class="spin"></span>Mise a jour en cours...';
+      try{const r=await api('update_apply');toast(r,'ok');setTimeout(()=>location.reload(),1500);}catch(e){toast(e.message,'err');ba.disabled=false;ba.textContent='Appliquer la mise a jour '+up.available}
+    },'Mettre a jour');
+    uc.appendChild(ba);
+  }else if(!up.error){uc.appendChild(badge('Serveur a jour','ok'));}
+  c.appendChild(uc);
+  try{
+    const stt=await api('status');
+    const sc=h('div','card');sc.appendChild(h('h3','','Systeme & securite'));
+    const sl=h('div','lic-lines');
+    const sadd=(k,v)=>{const r=h('div','lic-line');r.appendChild(h('b','',k));r.appendChild(h('span','',v===undefined||v===null||v===''?'-':String(v)));sl.appendChild(r)};
+    sadd('Domaine',stt.domain||'-');
+    Object.keys(stt.services||{}).forEach(k=>sadd('Service '+k,stt.services[k]));
+    if(stt.uptime!==undefined)sadd('Uptime (s)',stt.uptime);
+    if(stt.mem_total)sadd('Memoire disponible',fmtBytes(stt.mem_available)+' / '+fmtBytes(stt.mem_total));
+    if(stt.disk_total)sadd('Disque libre',fmtBytes(stt.disk_free)+' / '+fmtBytes(stt.disk_total));
+    sc.appendChild(sl);c.appendChild(sc);
+  }catch(e){}
 }
 /* ---------- profil ---------- */
 async function renderProfile(c){
@@ -1393,6 +1598,17 @@ class Handler(BaseHTTPRequestHandler):
         user = get_session(self._token())
         if not user:
             return self._send(401, {"ok": False, "error": "Non connecte."})
+        # Licence : les actions protegees sont bloquees si la licence est invalide.
+        if action not in ("profile", "password_change", "license_status", "license_check"):
+            try:
+                import license_core
+                _ok_lic, _lic = license_core.guard()
+            except Exception as _exc:
+                _ok_lic, _lic = False, {"status": "unverified", "valid": False,
+                                         "message": "Verification de licence impossible: %s" % _exc}
+            if not _ok_lic:
+                return self._send(403, {"ok": False, "locked": True, "license": _lic,
+                                        "error": _lic.get("message") or "Licence invalide."})
         try:
             ok, res = do_action(user, action, data)
         except PermissionError as exc:
@@ -1415,6 +1631,10 @@ def init_config():
         xray_core.ensure_defaults()
     except Exception as exc:
         sys.stderr.write("Initialisation configs: %s\n" % exc)
+    try:
+        core.sync_domain_setting()
+    except Exception as exc:
+        sys.stderr.write("Synchronisation domaine: %s\n" % exc)
     # Migration de l'ancien config.json (utilisateurs) vers la base unifiee.
     legacy = _load_panel_cfg()
     migrated = []

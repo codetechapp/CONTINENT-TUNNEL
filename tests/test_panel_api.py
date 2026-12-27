@@ -24,14 +24,26 @@ os.environ["CONTINENT_ZIVPN_CONFIG"] = os.path.join(TMP, "zivpn", "config.json")
 os.environ["CONTINENT_ZIVPN_USERS"] = os.path.join(TMP, "zivpn", "user.txt")
 os.environ["CONTINENT_NO_RESTART"] = "1"
 os.environ["CONTINENT_NO_SYNC"] = "1"
+os.environ["CONTINENT_LICENSE_BASE_URL"] = "file:///" + ROOT.replace("\\", "/") + "/tests/fixtures/source_a"
+os.environ["CONTINENT_PUBLIC_IP"] = "107.175.221.209"
+os.environ["CONTINENT_UPDATE_URL"] = "file:///" + ROOT.replace("\\", "/") + "/update.json"
+os.environ["CONTINENT_VERSION_FILE"] = os.path.join(TMP, "VERSION")
+os.environ["CONTINENT_UPDATE_STATE"] = os.path.join(TMP, "last_update.json")
+with open(os.environ["CONTINENT_VERSION_FILE"], "w", encoding="utf-8") as _vf:
+    _vf.write("1.2.0\n")
 sys.path.insert(0, os.path.join(ROOT, "module"))
 sys.path.insert(0, os.path.join(ROOT, "menu"))
 
 import continent_core as core
+import license_core
 import store
 import telegram_api
 from http.server import ThreadingHTTPServer
 import continentpanel as panel
+
+# Licence de test signee (cle publique de production, IP de test) pour autoriser les actions protegees.
+_lic_fixture = license_core.check(key="TESTT-TESTT-TESTT-TESTT-TESTT", force_remote=True)
+assert _lic_fixture.get("valid"), _lic_fixture
 
 
 class FakeSSH:
@@ -148,6 +160,9 @@ class PanelApiTests(unittest.TestCase):
         self.assertIn("linear-gradient", body)
         self.assertNotIn("<canvas", body.lower())
         self.assertIn("textContent", body)
+        self.assertIn("licenseView", body)
+        self.assertIn("@keyframes floaty", body)
+        self.assertIn("@keyframes spin", body)
         self.assertIn("default-src 'none'", hdrs.get("Content-Security-Policy", ""))
         self.assertEqual(hdrs.get("X-Frame-Options"), "DENY")
         self.assertEqual(hdrs.get("X-Content-Type-Options"), "nosniff")
@@ -277,6 +292,69 @@ class PanelApiTests(unittest.TestCase):
         # nettoyage du compte cree
         cookie = self.login("admin", "adminpass1")
         self.call(cookie, "account_delete", {"proto": "vmess", "username": "webuser", "config_id": cid})
+
+    def test_06_license_cert_updates_and_permissions(self):
+        owner = self.login("admin", "adminpass1")
+        lic = self.call(owner, "license_status")
+        self.assertTrue(lic["valid"], lic)
+        self.assertEqual(lic["status"], "valid")
+        self.assertEqual(lic["expires"], "2099-12-31")
+        chk = self.call(owner, "license_check")
+        self.assertTrue(chk["valid"], chk)
+        up = self.call(owner, "update_status")
+        self.assertEqual(up["installed"], "1.2.0")
+        self.assertEqual(up["available"], "1.3.0")
+        self.assertTrue(up["update_available"])
+        self.assertFalse(up["error"], up)
+        upd = self.call(owner, "update_apply")
+        self.assertIn("simulee", upd)
+        ci = self.call(owner, "cert_info")
+        self.assertIn("valid", ci)
+        self.assertIn("domain", ci)
+        with mock.patch.object(core, "cert_ensure", return_value=(True, {"message": "certificat ok"})) as m:
+            r = self.call(owner, "cert_issue", {"domain": "exemple.test"})
+            m.assert_called_once()
+            self.assertIn("certificat ok", r["message"])
+        with mock.patch.object(core, "cert_renew", return_value=(True, {"message": "renouvele"})) as m:
+            r = self.call(owner, "cert_renew")
+            self.assertIn("renouvele", r["message"])
+        # tg_mark_blocked : interdit aux roles sans telegram.manage
+        res = self.login("res", "respass1")
+        st, js, _ = self.post("/api/tg_mark_blocked", {"tg_id": 555, "blocked": False}, cookie=res)
+        self.assertEqual(st, 403, js)
+        adm = self.login("adm", "admpass1")
+        self.call(adm, "tg_mark_blocked", {"tg_id": 555, "blocked": False})
+        self.call(owner, "tg_mark_blocked", {"tg_id": 555, "blocked": True})
+        # licence_status accessible a tous les roles connectes
+        lic_r = self.call(res, "license_status")
+        self.assertTrue(lic_r["valid"])
+
+    def test_07_license_gate_http(self):
+        cookie = self.login("admin", "adminpass1")
+        os.environ["CONTINENT_LICENSE_KEY"] = "SUSPN-SUSPN-SUSPN-SUSPN-SUSPN"
+        try:
+            st, js, _ = self.post("/api/dashboard", {}, cookie=cookie)
+            self.assertEqual(st, 403, js)
+            self.assertFalse(js["ok"])
+            self.assertTrue(js.get("locked"))
+            self.assertEqual(js["license"]["status"], "suspended")
+            st, js, _ = self.post("/api/account_create", {"proto": "ssh", "username": "blocked1",
+                                                         "password": "pass1234", "days": 1}, cookie=cookie)
+            self.assertEqual(st, 403, js)
+            # actions autorisees malgre le blocage
+            st, js, _ = self.post("/api/license_status", {}, cookie=cookie)
+            self.assertEqual(st, 200, js)
+            self.assertFalse(js["data"]["valid"])
+            st, js, _ = self.post("/api/license_check", {}, cookie=cookie)
+            self.assertEqual(st, 200, js)
+            self.assertEqual(js["data"]["status"], "suspended")
+            st, js, _ = self.post("/api/profile", {}, cookie=cookie)
+            self.assertEqual(st, 200, js)
+        finally:
+            os.environ.pop("CONTINENT_LICENSE_KEY", None)
+        st, js, _ = self.post("/api/dashboard", {}, cookie=cookie)
+        self.assertEqual(st, 200, js)
+        self.assertTrue(js["ok"])
 
     def json_get(self, path, cookie):
         c = self.conn()

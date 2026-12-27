@@ -1,27 +1,42 @@
 #!/bin/bash
-clear
+# CONTINENT TUNNEL - UDP Custom (badVPN UDP gateway). Idempotent et non destructif.
+set -u
+export DEBIAN_FRONTEND=noninteractive
 [ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
-export SERVER_HOST
-export UDP_DIR="/etc/udp-custom"
-export SERVICE_FILE="/etc/systemd/system/udp-custom.service"
-update_system() {
-apt update -y && apt upgrade -y
-apt install -y wget unzip
-}
-install_udp_custom() {
-rm -rf "$UDP_DIR"
+SERVER_HOST="${SERVER_HOST:-https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main}"
+UDP_DIR="/etc/udp-custom"
+SERVICE_FILE="/etc/systemd/system/udp-custom.service"
+
+for p in wget unzip; do
+    dpkg -s "$p" >/dev/null 2>&1 || { apt-get update -y -qq >/dev/null 2>&1 || true; apt-get install -y -qq "$p" || true; }
+done
+
 mkdir -p "$UDP_DIR"
-wget -q "${SERVER_HOST}/module/udp-custom-linux-amd64" -O "$UDP_DIR/udp-custom"
-chmod +x "$UDP_DIR/udp-custom"
-wget -q "${SERVER_HOST}/module/udp_config.json" -O "$UDP_DIR/config.json"
-chmod 644 "$UDP_DIR/config.json"
-}
-create_service() {
-local exclude_arg=""
-[ -n "$1" ] && exclude_arg="-exclude $1"
-cat <<EOF > "$SERVICE_FILE"
+tmp_bin=$(mktemp /tmp/udp-custom.XXXXXX)
+if wget -q -O "$tmp_bin" "${SERVER_HOST}/module/udp-custom-linux-amd64"; then
+    chmod 755 "$tmp_bin"
+    if [ -s "$tmp_bin" ]; then
+        install -m 755 "$tmp_bin" "$UDP_DIR/udp-custom"
+    else
+        echo "[WARN] udp-custom telecharge vide."
+    fi
+else
+    echo "[WARN] Telechargement udp-custom impossible."
+fi
+rm -f "$tmp_bin"
+
+if [ ! -s "$UDP_DIR/config.json" ]; then
+    wget -q -O "$UDP_DIR/config.json" "${SERVER_HOST}/module/udp_config.json" || echo "[WARN] udp_config.json introuvable."
+fi
+chmod 644 "$UDP_DIR/config.json" 2>/dev/null || true
+
+exclude_arg=""
+[ -n "${1:-}" ] && exclude_arg="-exclude $1"
+cat > "$SERVICE_FILE" <<EOF
 [Unit]
 Description=UDP Custom by ePro Dev. Team
+After=network.target
+
 [Service]
 User=root
 Type=simple
@@ -29,18 +44,18 @@ ExecStart=$UDP_DIR/udp-custom server $exclude_arg
 WorkingDirectory=$UDP_DIR
 Restart=always
 RestartSec=2s
+
 [Install]
 WantedBy=multi-user.target
 EOF
-}
-start_service() {
-systemctl daemon-reload
-systemctl enable udp-custom &>/dev/null
-systemctl restart udp-custom &>/dev/null
-}
-update_system
-install_udp_custom
-create_service "$1"
-start_service
 
-
+systemctl daemon-reload >/dev/null 2>&1 || true
+systemctl enable udp-custom >/dev/null 2>&1 || true
+systemctl restart udp-custom >/dev/null 2>&1 || true
+sleep 2
+if systemctl is-active --quiet udp-custom; then
+    echo "[OK] udp-custom actif."
+else
+    echo "[WARN] udp-custom n'est pas actif. Dernieres lignes du journal :"
+    journalctl -u udp-custom -n 5 --no-pager 2>/dev/null || true
+fi

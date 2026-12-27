@@ -20,6 +20,8 @@ os.environ["CONTINENT_BACKUP_DIR"] = os.path.join(TMP, "backups")
 os.environ["CONTINENT_NO_RESTART"] = "1"
 os.environ["CONTINENT_NO_SYNC"] = "1"
 os.environ["CONTINENT_BOT_TEST"] = "1"
+os.environ["CONTINENT_LICENSE_BASE_URL"] = "file:///" + ROOT.replace("\\", "/") + "/tests/fixtures/source_a"
+os.environ["CONTINENT_PUBLIC_IP"] = "107.175.221.209"
 os.makedirs(os.environ["CONTINENT_BOT_DIR"], exist_ok=True)
 import json
 with open(os.path.join(os.environ["CONTINENT_BOT_DIR"], "config.json"), "w") as f:
@@ -179,9 +181,13 @@ sys.modules["telebot"] = fake_telebot
 sys.modules["telebot.types"] = types_
 
 import continent_core as core
+import license_core
 import store
 import xray_core
 import continentbot as botmod
+
+_lic_fixture = license_core.check(key="TESTT-TESTT-TESTT-TESTT-TESTT", force_remote=True)
+assert _lic_fixture.get("valid"), _lic_fixture
 
 
 def buttons(markup):
