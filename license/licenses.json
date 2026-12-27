@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "updated": "2026-12-27",
+  "licenses": [
+    {
+      "key": "WFM2J-RA2P8-65N52-WWVSE-44RQJ",
+      "customer": "PPS TECH",
+      "ips": [
+        "107.175.221.209"
+      ],
+      "expires": "2027-12-27",
+      "status": "active",
+      "note": "VPS principal CONTINENT TUNNEL"
+    }
+  ]
+}

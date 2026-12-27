@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "updated": "2025-01-02",
+  "licenses": [
+    {
+      "key": "TESTT-TESTT-TESTT-TESTT-TESTT",
+      "customer": "TESTS",
+      "status": "active",
+      "ips": [
+        "107.175.221.209",
+        "198.51.100.10"
+      ],
+      "expires": "2099-12-31"
+    },
+    {
+      "key": "EXPRD-EXPRD-EXPRD-EXPRD-EXPRD",
+      "customer": "EXPIRE",
+      "status": "active",
+      "ips": [
+        "107.175.221.209"
+      ],
+      "expires": "2025-01-01"
+    },
+    {
+      "key": "OTHIP-OTHIP-OTHIP-OTHIP-OTHIP",
+      "customer": "AUTRE IP",
+      "status": "active",
+      "ips": [
+        "203.0.113.5"
+      ],
+      "expires": "2099-12-31"
+    },
+    {
+      "key": "SUSPN-SUSPN-SUSPN-SUSPN-SUSPN",
+      "customer": "SUSPENDUE",
+      "status": "suspended",
+      "ips": [
+        "107.175.221.209"
+      ],
+      "expires": "2099-12-31"
+    },
+    {
+      "key": "MINIM-MINIM-MINIM-MINIM-MINIM",
+      "customer": "SEPT JOURS",
+      "status": "active",
+      "ips": [
+        "107.175.221.209"
+      ],
+      "expires": "2025-01-01"
+    },
+    {
+      "key": "RENEW-RENEW-RENEW-RENEW-RENEW",
+      "customer": "PROLONGATION",
+      "status": "active",
+      "ips": [
+        "107.175.221.209"
+      ],
+      "expires": "2099-12-31"
+    }
+  ]
+}
