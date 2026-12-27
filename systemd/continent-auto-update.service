@@ -1,0 +1,12 @@
+[Unit]
+Description=CONTINENT TUNNEL - Mise a jour automatique securisee
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/continent/lib/update_core.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/continent/lib/update_core.py auto
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1500

@@ -1,8 +1,8 @@
 #!/bin/sh
 # CONTINENT TUNNEL - prepare le fichier Xray lisible par Xray-core.
-# /etc/xray/config.json contient des lignes de marqueurs (#vless, #vmess, ...)
-# utilisees par les scripts de gestion des comptes. Ce script retire ces
-# lignes de commentaire et produit un JSON valide dans /run/xray/config.json.
+# Le backend genere /etc/xray/config.json en JSON valide. Ce script reste
+# compatible avec un ancien fichier contenant des lignes de marqueurs (#...)
+# et valide le resultat avant de le publier dans /run/xray/config.json.
 set -eu
 
 SRC="${1:-/etc/xray/config.json}"
@@ -10,8 +10,9 @@ DST="${2:-/run/xray/config.json}"
 
 [ -r "$SRC" ] || { echo "xray-preprocess: fichier introuvable: $SRC" >&2; exit 1; }
 
-mkdir -p /run/xray
-TMP="$DST.tmp"
+mkdir -p "$(dirname "$DST")"
+# Xray 26+ detecte le format par l'extension : le fichier de test doit finir par .json.
+TMP="${DST}.new.json"
 grep -v '^[[:space:]]*#' "$SRC" > "$TMP" || true
 chmod 644 "$TMP"
 
@@ -24,5 +25,5 @@ if [ -x /usr/local/bin/xray ]; then
 fi
 
 mv -f "$TMP" "$DST"
-chown www-data:www-data /run/xray "$DST" 2>/dev/null || true
+chown www-data:www-data "$(dirname "$DST")" "$DST" 2>/dev/null || true
 exit 0

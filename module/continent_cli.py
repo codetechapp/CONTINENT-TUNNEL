@@ -41,8 +41,21 @@ def _arg(args, name, default=None):
 def cmd_init():
     store.init_db()
     xray_core.ensure_defaults()
+    dom = core.sync_domain_setting()
     print("base: %s" % store.DB_PATH)
     print("configs: %d" % store.query_one("SELECT COUNT(*) AS n FROM configs")["n"])
+    print("domain: %s" % (dom or "(non defini)"))
+
+
+def _license_ok():
+    try:
+        import license_core
+        ok, res = license_core.guard(force_remote=False)
+    except Exception as exc:
+        return False, "Licence non verifiable: %s" % exc
+    if not ok:
+        return False, res.get("message") or "Licence invalide."
+    return True, ""
 
 
 def cmd_apply():
@@ -50,6 +63,37 @@ def cmd_apply():
     ok, msg = xray_core.apply()
     print(("OK: " if ok else "ECHEC: ") + str(msg))
     return 0 if ok else 1
+
+
+def cmd_domain(args):
+    store.init_db()
+    dom = core.sync_domain_setting()
+    if args and args[0] == "set" and len(args) > 1:
+        ok, msg = core.set_domain(OWNER, args[1])
+        print(("OK: " if ok else "ECHEC: ") + str(msg))
+        return 0 if ok else 1
+    print(dom or "")
+    return 0 if dom else 1
+
+
+def cmd_cert(args):
+    store.init_db()
+    import cert_core
+    sub = args[0] if args else "status"
+    if sub == "status":
+        info = cert_core.cert_info()
+        print(json.dumps(info, indent=2, ensure_ascii=False))
+        return 0 if info.get("valid") else 1
+    if sub == "issue" or sub == "ensure":
+        ok, msg = core.cert_ensure(OWNER, args[1] if len(args) > 1 else None)
+        print(("OK: " if ok else "ECHEC: ") + str(msg))
+        return 0 if ok else 1
+    if sub == "renew":
+        ok, msg = core.cert_renew(OWNER)
+        print(("OK: " if ok else "ECHEC: ") + str(msg))
+        return 0 if ok else 1
+    print("Usage: cert status|issue|ensure|renew")
+    return 2
 
 
 def cmd_expire():
@@ -60,6 +104,44 @@ def cmd_expire():
     return 0
 
 
+def cmd_license(args):
+    store.init_db()
+    import license_core
+    sub = args[0] if args else "status"
+    if sub in ("check", "validate"):
+        res = license_core.check(force_remote=True)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("valid") else 1
+    if sub == "status":
+        res = license_core.cached_status()
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("valid") else 1
+    if sub == "auto-uninstall":
+        res = license_core.check(force_remote=True)
+        ok, msg = license_core.maybe_auto_uninstall(res, dry_run="--dry-run" in args)
+        print(json.dumps({"done": ok, "message": msg, "status": res.get("status"),
+                          "uninstall_due": res.get("uninstall_due")}, ensure_ascii=False))
+        return 0 if ok else 1
+    print("Usage: license status|check|auto-uninstall [--dry-run]")
+    return 2
+
+
+def cmd_auto_update():
+    store.init_db()
+    import update_core
+    lines = []
+    ok, msg = update_core.auto_update(log=lines)
+    print(json.dumps({"ok": ok, "message": msg, "installed": update_core.installed_version()},
+                     ensure_ascii=False))
+    return 0 if ok else 1
+
+
+def cmd_update_status():
+    import update_core
+    print(json.dumps(update_core.status(fetch=True), ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_status():
     ok, st = core.system_status(OWNER)
     print(json.dumps(st, indent=2, ensure_ascii=False, default=str))
@@ -67,6 +149,10 @@ def cmd_status():
 
 
 def cmd_accounts(args):
+    ok_l, msg_l = _license_ok()
+    if not ok_l:
+        print("ECHEC: " + msg_l)
+        return 1
     proto = _arg(args, "--proto")
     search = _arg(args, "--search")
     ok, rows = core.list_accounts(OWNER, proto=proto, search=search)
@@ -123,6 +209,16 @@ def main():
         return cmd_expire()
     if cmd == "status":
         return cmd_status()
+    if cmd == "license":
+        return cmd_license(args[1:])
+    if cmd == "auto-update":
+        return cmd_auto_update()
+    if cmd == "update-status":
+        return cmd_update_status()
+    if cmd == "domain":
+        return cmd_domain(args[1:])
+    if cmd == "cert":
+        return cmd_cert(args[1:])
     if cmd == "accounts":
         return cmd_accounts(args)
     if cmd == "backup" or cmd.startswith("backup-"):

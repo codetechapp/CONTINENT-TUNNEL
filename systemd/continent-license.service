@@ -1,0 +1,11 @@
+[Unit]
+Description=CONTINENT TUNNEL - Verification de la licence et expiration
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/continent/lib/license_core.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/continent/lib/license_core.py auto-uninstall
+StandardOutput=append:/var/log/continent-license.log
+StandardError=append:/var/log/continent-license.log

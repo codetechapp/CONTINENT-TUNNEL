@@ -1,0 +1,13 @@
+[Unit]
+Description=CONTINENT TUNNEL - Verification periodique des mises a jour
+After=network-online.target
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=30min
+RandomizedDelaySec=180
+Persistent=true
+Unit=continent-auto-update.service
+
+[Install]
+WantedBy=timers.target

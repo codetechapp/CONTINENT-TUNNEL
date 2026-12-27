@@ -729,9 +729,12 @@ def renew_account(actor, proto, username, days, config_id=None):
             if not ok_e:
                 _refund_quota(actor, days)
                 return False, _plain(res)
+            if c.get("status") == "expired":
+                ssh_core.unlock_ssh_account(username)
             with store.transaction() as con:
-                con.execute("UPDATE clients SET expiry=?, granted_days=granted_days+? WHERE id=?",
-                            (newexp, days, c["id"]))
+                con.execute("UPDATE clients SET expiry=?, granted_days=granted_days+?, "
+                            "status=CASE WHEN status='expired' THEN 'active' ELSE status END "
+                            "WHERE id=?", (newexp, days, c["id"]))
             out = "Compte %s renouvele jusqu'au %s." % (username, newexp)
         elif proto == "zivpn":
             if not zivpn_core:
@@ -744,15 +747,25 @@ def renew_account(actor, proto, username, days, config_id=None):
             if not ok_e:
                 _refund_quota(actor, days)
                 return False, _plain(res)
+            if c.get("status") == "expired":
+                zivpn_core.resume_zivpn_account(username)
             with store.transaction() as con:
-                con.execute("UPDATE clients SET expiry=?, granted_days=granted_days+? WHERE id=?",
-                            (newexp, days, c["id"]))
+                con.execute("UPDATE clients SET expiry=?, granted_days=granted_days+?, "
+                            "status=CASE WHEN status='expired' THEN 'active' ELSE status END "
+                            "WHERE id=?", (newexp, days, c["id"]))
             out = "Compte %s renouvele jusqu'au %s." % (username, newexp)
         else:
             ok_e, res = xray_core.renew_account(proto, username, days, c["config_id"])
             if not ok_e:
                 _refund_quota(actor, days)
                 return False, _plain(res)
+            if c.get("status") == "expired":
+                ok_r, res_r = xray_core.resume_account(proto, username, c["config_id"])
+                if not ok_r:
+                    _refund_quota(actor, days)
+                    return False, _plain(res_r)
+                with store.transaction() as con:
+                    con.execute("UPDATE clients SET status='active' WHERE id=?", (c["id"],))
             out = _plain(res)
     audit(actor["username"], actor["role"], "account_renew", "%s/%s" % (proto, username),
           "ok", "+%dj" % days)
@@ -901,17 +914,34 @@ def reset_account_password(actor, proto, username, new_password, config_id=None)
 
 
 def cleanup_expired(actor_name="system"):
-    """Supprime les comptes expires cote moteur et en base."""
-    deleted = []
-    rows = store.query("SELECT * FROM clients WHERE status!='deleted'")
-    system_actor = {"username": actor_name, "role": "owner", "status": "active"}
+    """Suspend les comptes expires cote moteur (statut 'expired') sans les detruire.
+
+    Les comptes restent en base et peuvent etre renouveles/reactivees ensuite.
+    """
+    expired = []
+    rows = store.query("SELECT * FROM clients WHERE status='active'")
     for r in rows:
         exp = parse_day(r["expiry"])
-        if exp and exp < datetime.now().date():
-            ok, _ = delete_account(system_actor, r["proto"], r["username"], r["config_id"])
-            if ok:
-                deleted.append("%s/%s" % (r["proto"], r["username"]))
-    return deleted
+        if not exp or exp >= datetime.now().date():
+            continue
+        try:
+            with _engine_lock:
+                if r["proto"] in ("ssh", "udp"):
+                    if ssh_core:
+                        ssh_core.lock_ssh_account(r["username"])
+                elif r["proto"] == "zivpn":
+                    if zivpn_core:
+                        zivpn_core.suspend_zivpn_account(r["username"])
+                elif r["proto"] in store.XRAY_PROTOS:
+                    xray_core.suspend_account(r["proto"], r["username"], r["config_id"], "(expire)")
+                with store.transaction() as con:
+                    con.execute("UPDATE clients SET status='expired' WHERE id=?", (r["id"],))
+            expired.append("%s/%s" % (r["proto"], r["username"]))
+        except Exception:
+            continue
+    if expired:
+        audit(actor_name, "system", "accounts_expired", ",".join(expired)[:200], "ok")
+    return expired
 
 
 def refresh_traffic():
@@ -1022,6 +1052,42 @@ def set_dropbear_ports(actor, ports_raw):
         ", ".join(map(str, ports)))
 
 
+def sync_domain_setting():
+    """Synchronise le domaine entre la base et /etc/xray/domain.
+
+    Source de verite : settings.domain. Si elle est vide, on reprend le domaine
+    deja enregistre par l'installation (/etc/xray/domain ou /root/domain).
+    Retourne le domaine effectif (ou "").
+    """
+    dom = (store.get_setting("domain", "") or "").strip().lower()
+    if dom and not re_domain(dom):
+        dom = ""
+    if not dom:
+        for path in ("/etc/xray/domain", "/root/domain"):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    cand = f.read().strip().lower()
+            except OSError:
+                continue
+            if cand and re_domain(cand):
+                dom = cand
+                store.set_setting("domain", dom)
+                break
+    if dom and not store.NO_RESTART and os.name != "nt":
+        try:
+            os.makedirs("/etc/xray", exist_ok=True)
+            cur = ""
+            if os.path.exists("/etc/xray/domain"):
+                with open("/etc/xray/domain", "r", encoding="utf-8") as f:
+                    cur = f.read().strip()
+            if cur != dom:
+                with open("/etc/xray/domain", "w", encoding="utf-8") as f:
+                    f.write(dom + "\n")
+        except OSError:
+            pass
+    return dom
+
+
 def set_domain(actor, domain):
     _require(actor, "*")
     domain = str(domain or "").strip().lower()
@@ -1031,12 +1097,74 @@ def set_domain(actor, domain):
     if not store.NO_RESTART and os.name != "nt":
         try:
             os.makedirs("/etc/xray", exist_ok=True)
-            with open("/etc/xray/domain", "w") as f:
+            with open("/etc/xray/domain", "w", encoding="utf-8") as f:
                 f.write(domain + "\n")
         except Exception:
             pass
+        nginx_conf = "/etc/nginx/nginx.conf"
+        if os.path.exists(nginx_conf):
+            try:
+                import re as _re
+                with open(nginx_conf, "r", encoding="utf-8") as f:
+                    conf = f.read()
+                new_conf, n = _re.subn(
+                    r"(?m)^(\s*server_name\s+)[^;]+;",
+                    lambda m: m.group(1) + "%s *.%s;" % (domain, domain), conf, count=1)
+                if n and new_conf != conf:
+                    with open(nginx_conf, "w", encoding="utf-8") as f:
+                        f.write(new_conf)
+                    t = xray_core._run(["nginx", "-t"], timeout=15)
+                    if t.returncode == 0:
+                        xray_core._run("systemctl reload nginx 2>/dev/null || systemctl start nginx 2>/dev/null")
+                        audit(actor["username"], actor["role"], "domain_nginx", domain, "ok")
+                    else:
+                        audit(actor["username"], actor["role"], "domain_nginx", domain, "echec",
+                              (t.stderr or "")[:200])
+                        return False, ("Domaine enregistre mais nginx -t refuse la configuration: %s"
+                                       % (t.stderr or t.stdout or "").strip()[:200])
+            except Exception as exc:
+                return False, "Domaine enregistre mais mise a jour nginx echouee: %s" % exc
     audit(actor["username"], actor["role"], "domain_set", domain, "ok")
     return True, "Domaine enregistre: %s" % domain
+
+
+def cert_status(actor):
+    _require(actor, "*")
+    import cert_core
+    return True, cert_core.cert_info()
+
+
+def cert_ensure(actor, domain=None):
+    _require(actor, "*")
+    import cert_core
+    dom = domain or sync_domain_setting()
+    if not dom:
+        return False, "Configurez d'abord le domaine."
+    ok, msg = cert_core.issue_cert(dom, server_host=_server_host())
+    audit(actor["username"], actor["role"], "cert_issue", dom, "ok" if ok else "echec", str(msg)[:200])
+    return ok, msg
+
+
+def cert_renew(actor):
+    _require(actor, "*")
+    import cert_core
+    dom = sync_domain_setting()
+    if not dom:
+        return False, "Configurez d'abord le domaine."
+    ok, msg = cert_core.renew_cert(dom)
+    audit(actor["username"], actor["role"], "cert_renew", dom, "ok" if ok else "echec", str(msg)[:200])
+    return ok, msg
+
+
+def _server_host():
+    try:
+        with open("/etc/continent/repo.conf", "r", encoding="utf-8") as f:
+            for line in f:
+                if line.strip().startswith("SERVER_HOST="):
+                    return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return "https://raw.githubusercontent.com/codetechapp/CONTINENT-TUNNEL/main"
 
 
 def re_domain(domain):
@@ -1177,19 +1305,356 @@ def dashboard(actor):
 
 def panel_info(actor):
     _require(actor, "*")
-    domain = store.get_setting("domain", "")
-    if not domain:
-        try:
-            with open("/etc/xray/domain") as f:
-                domain = f.read().strip()
-        except Exception:
-            domain = ""
+    domain = sync_domain_setting()
     creds = None
     path = os.path.join(store.PANEL_DATA_DIR, "credentials.txt")
     if os.path.exists(path):
         creds = path
+    try:
+        import cert_core
+        cinfo = cert_core.cert_info()
+    except Exception:
+        cinfo = {}
+    state = "inconnu"
+    if not store.NO_RESTART and os.name != "nt":
+        r = xray_core._run(["systemctl", "is-active", "continentpanel"], timeout=8)
+        state = (r.stdout or "").strip() or "inconnu"
     return True, {"url": "https://%s/panel/" % domain if domain else "https://<domaine>/panel/",
-                  "credentials_file": creds, "listen": "127.0.0.1:8787"}
+                  "credentials_file": creds, "listen": "127.0.0.1:8787",
+                  "domain": domain, "service": state,
+                  "https_valid": bool(cinfo.get("valid")) if cinfo else None,
+                  "cert_expires": cinfo.get("not_after") if cinfo else None}
+
+
+def panel_reset_password(actor, new_password=None, target=None):
+    """Reinitialise le mot de passe d'un proprietaire et met a jour credentials.txt (600)."""
+    _require(actor, "*")
+    username = target or actor["username"]
+    target_row = store.get_user(username)
+    if not target_row:
+        return False, "Utilisateur introuvable."
+    if target_row["role"] != "owner":
+        return False, "Seul un compte proprietaire peut etre reinitialise ici."
+    pw = new_password or secrets.token_urlsafe(12)
+    if not store.PW_RE.match(pw):
+        return False, "Mot de passe invalide (4-64 caracteres ASCII sans espace)."
+    with store.transaction() as con:
+        con.execute("UPDATE users SET pw=? WHERE username=?", (store.hash_password(pw), username))
+    domain = sync_domain_setting()
+    path = os.path.join(store.PANEL_DATA_DIR, "credentials.txt")
+    try:
+        os.makedirs(store.PANEL_DATA_DIR, exist_ok=True)
+        try:
+            os.chmod(store.PANEL_DATA_DIR, 0o700)
+        except OSError:
+            pass
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("Panel CONTINENT TUNNEL\n")
+            if domain:
+                f.write("URL: https://%s/panel/\n" % domain)
+            f.write("Utilisateur: %s\nMot de passe: %s\n" % (username, pw))
+        os.chmod(path, 0o600)
+    except OSError as exc:
+        return False, "Mot de passe modifie mais fichier credentials.txt non ecrit: %s" % exc
+    audit(actor["username"], actor["role"], "panel_password_reset", username, "ok")
+    return True, {"username": username, "password": pw, "credentials_file": path,
+                  "message": "Mot de passe du panel reinitialise pour %s." % username}
+
+
+def domain_status(actor):
+    _require(actor, "*")
+    import socket
+    import cert_core
+    dom = sync_domain_setting()
+    info = {"domain": dom, "cert": cert_core.cert_info(), "dns_ips": [], "public_ip": "",
+            "dns_ok": False, "nginx_ok": None, "nginx_error": "", "server_name": "",
+            "panel_url": "https://%s/panel/" % dom if dom else ""}
+    if dom:
+        try:
+            info["dns_ips"] = sorted({r[4][0] for r in socket.getaddrinfo(dom, None, socket.AF_INET)})
+        except Exception:
+            info["dns_ips"] = []
+    try:
+        import license_core
+        info["public_ip"] = license_core.get_public_ip()
+    except Exception:
+        info["public_ip"] = ""
+    info["dns_ok"] = bool(info["public_ip"] and info["public_ip"] in info["dns_ips"])
+    conf = "/etc/nginx/nginx.conf"
+    if os.path.exists(conf):
+        try:
+            import re as _re
+            with open(conf, "r", encoding="utf-8") as f:
+                txt = f.read()
+            m = _re.search(r"(?m)^\s*server_name\s+([^;]+);", txt)
+            info["server_name"] = (m.group(1).strip() if m else "")
+        except OSError:
+            pass
+    if not store.NO_RESTART and os.name != "nt":
+        r = xray_core._run(["nginx", "-t"], timeout=15)
+        info["nginx_ok"] = r.returncode == 0
+        if r.returncode != 0:
+            info["nginx_error"] = (r.stderr or r.stdout or "").strip()[:300]
+    return True, info
+
+
+def nodes_info(actor):
+    """Noeuds de connexion publics derives des configurations actives."""
+    _require(actor, "configs.view")
+    dom = sync_domain_setting()
+    try:
+        import license_core
+        public_ip = license_core.get_public_ip()
+    except Exception:
+        public_ip = ""
+    listening = ports_core.listening_ports()
+    nodes = []
+    for c in store.query("SELECT * FROM configs ORDER BY protocol, id"):
+        if c["protocol"] in store.XRAY_CONFIG_ONLY:
+            continue
+        host = c["domain"] or c["host"] or c["sni"] or dom or public_ip or "<domaine>"
+        pub = int(c["public_port"] or 0) if c["expose"] == "nginx" else int(c["port"])
+        scheme = "https" if pub == 443 else ("http" if pub == 80 else c["protocol"])
+        if c["expose"] == "nginx":
+            endpoint = "%s://%s%s%s" % (scheme, host, "" if pub in (80, 443) else ":%d" % pub,
+                                         c["path"] if c["path"] and c["path"] != "/" else "/")
+        else:
+            endpoint = "%s:%d" % (host, pub)
+        net = "udp" if c["protocol"] in ("hysteria", "masque", "wireguard") or \
+            c["transport"] in ("hysteria", "masque", "mkcp") else "tcp"
+        is_up = any(s["port"] == (pub if c["expose"] == "nginx" else int(c["port"]))
+                    and s["proto"] == ("tcp" if c["expose"] == "nginx" else net)
+                    for s in listening)
+        nodes.append({"name": c["name"], "protocol": c["protocol"], "transport": c["transport"],
+                      "security": c["security"], "host": host, "port": pub, "path": c["path"],
+                      "endpoint": endpoint, "network": net, "enabled": bool(c["enabled"]),
+                      "listening": is_up, "clients": store.query_one(
+                          "SELECT COUNT(*) AS n FROM clients WHERE config_id=?", (c["id"],))["n"]})
+    return True, {"domain": dom, "public_ip": public_ip, "nodes": nodes,
+                  "listening_check": os.name != "nt" and bool(listening)}
+
+
+def firewall_apply(actor):
+    """Applique les regles de pare-feu calculees (idempotent, sans changer la politique)."""
+    _require(actor, "*")
+    rules = ports_core.firewall_rules()
+    if store.NO_RESTART or os.name == "nt":
+        return True, "%d regle(s) de pare-feu simulee(s) (mode test)." % len(rules)
+    applied = 0
+    failed = []
+    for r in rules:
+        proto = "udp" if r["proto"] == "udp" else "tcp"
+        chk = xray_core._run(["iptables", "-C", "INPUT", "-p", proto, "--dport", str(r["port"]),
+                              "-j", "ACCEPT"], timeout=10)
+        if chk.returncode != 0:
+            ins = xray_core._run(["iptables", "-I", "INPUT", "-p", proto, "--dport",
+                                  str(r["port"]), "-j", "ACCEPT"], timeout=10)
+            if ins.returncode != 0:
+                failed.append("%d/%s" % (r["port"], proto))
+                continue
+        applied += 1
+    if applied and os.path.exists("/usr/sbin/netfilter-persistent"):
+        xray_core._run(["netfilter-persistent", "save"], timeout=20)
+    audit(actor["username"], actor["role"], "firewall_apply", "%d regles" % applied, "ok",
+          "echecs=%s" % (",".join(failed) or "aucun"))
+    if failed:
+        return False, ("%d regle(s) appliquee(s), echec pour: %s" % (applied, ", ".join(failed)))
+    return True, "%d regle(s) de pare-feu appliquee(s) et sauvegardee(s)." % applied
+
+
+def statistics(actor):
+    _require(actor, "*")
+    rows = store.query("SELECT * FROM clients")
+    by_proto = {}
+    statuses = {}
+    traffic = 0
+    used_traffic = 0
+    for r in rows:
+        eff = _effective_status(r)
+        statuses[eff] = statuses.get(eff, 0) + 1
+        p = by_proto.setdefault(r["proto"], {"total": 0, "active": 0, "expired": 0,
+                                               "suspended": 0, "traffic": 0})
+        p["total"] += 1
+        p[eff] = p.get(eff, 0) + 1
+        p["traffic"] += int(r.get("used_bytes") or 0)
+        used_traffic += int(r.get("used_bytes") or 0)
+        traffic += int(r.get("quota_bytes") or 0)
+    by_creator = {}
+    for r in rows:
+        c = r.get("created_by") or "-"
+        by_creator[c] = by_creator.get(c, 0) + 1
+    users = store.query("SELECT role, COUNT(*) AS n FROM users GROUP BY role")
+    return True, {"accounts_total": len(rows), "statuses": statuses, "by_proto": by_proto,
+                  "traffic_used": used_traffic, "traffic_quota": traffic,
+                  "by_creator": by_creator, "users_by_role": {u["role"]: u["n"] for u in users},
+                  "configs": store.query_one("SELECT COUNT(*) AS n FROM configs")["n"],
+                  "configs_enabled": store.query_one(
+                      "SELECT COUNT(*) AS n FROM configs WHERE enabled=1")["n"],
+                  "tg_users": store.query_one("SELECT COUNT(*) AS n FROM tg_users")["n"],
+                  "audit_events": store.query_one("SELECT COUNT(*) AS n FROM audit_log")["n"]}
+
+
+def system_info(actor):
+    _require(actor, "*")
+    import platform
+    import shutil as _shutil
+    info = {"hostname": platform.node(), "os": platform.platform(), "kernel": platform.release(),
+            "arch": platform.machine(), "python": platform.python_version(),
+            "cpu": os.cpu_count() or 0, "uptime": _read_uptime(), "load": None,
+            "mem_total": None, "mem_available": None, "disk_total": None, "disk_free": None,
+            "domain": sync_domain_setting(), "public_ip": "", "version": ""}
+    try:
+        info["load"] = os.getloadavg()
+    except Exception:
+        pass
+    try:
+        with open("/proc/meminfo", "r", encoding="utf-8") as f:
+            mem = {}
+            for line in f:
+                k, v = line.split(":", 1)
+                mem[k] = int(v.strip().split()[0]) * 1024
+            info["mem_total"] = mem.get("MemTotal")
+            info["mem_available"] = mem.get("MemAvailable")
+    except Exception:
+        pass
+    try:
+        st = os.statvfs("/")
+        info["disk_total"] = st.f_blocks * st.f_frsize
+        info["disk_free"] = st.f_bavail * st.f_frsize
+    except Exception:
+        pass
+    try:
+        import license_core
+        info["public_ip"] = license_core.get_public_ip()
+    except Exception:
+        pass
+    try:
+        import update_core
+        info["version"] = update_core.installed_version()
+    except Exception:
+        pass
+    info["xray_bin"] = os.path.exists("/usr/local/bin/xray")
+    info["nginx_bin"] = bool(_shutil.which("nginx"))
+    info["openssl_bin"] = bool(_shutil.which("openssl"))
+    return True, info
+
+
+def security_status(actor):
+    _require(actor, "*")
+    import cert_core
+    checks = []
+
+    def add(name, ok, detail):
+        checks.append({"name": name, "status": "ok" if ok else "warn", "detail": detail})
+
+    add("Base protegee", os.path.exists(store.DB_PATH),
+        "%s (permissions %s)" % (store.DB_PATH, oct(os.stat(store.DB_PATH).st_mode & 0o777)
+                                 if os.path.exists(store.DB_PATH) else "absente"))
+    creds = os.path.join(store.PANEL_DATA_DIR, "credentials.txt")
+    if os.path.exists(creds):
+        mode = os.stat(creds).st_mode & 0o777
+        add("Identifiants panel", mode == 0o600, "%s (permissions %o)" % (creds, mode))
+    try:
+        import license_core
+        lic = license_core.cached_status()
+        add("Licence", bool(lic.get("valid")), "%s - %s" % (lic.get("status"), lic.get("message")))
+    except Exception as exc:
+        add("Licence", False, str(exc))
+    cinfo = cert_core.cert_info()
+    add("Certificat TLS", bool(cinfo.get("valid")), "%s (%s jours)" %
+        (cinfo.get("not_after") or "absent", cinfo.get("days_left")))
+    sshd = "/etc/ssh/sshd_config"
+    if os.path.exists(sshd):
+        try:
+            with open(sshd, "r", encoding="utf-8", errors="replace") as f:
+                cfg = f.read()
+            import re as _re
+            ports = _re.findall(r"(?m)^\s*Port\s+(\d+)", cfg) or ["22"]
+            add("OpenSSH port 22", "22" in ports, "Port(s): %s" % ",".join(ports))
+            pw = _re.search(r"(?m)^\s*PasswordAuthentication\s+(\w+)", cfg)
+            root = _re.search(r"(?m)^\s*PermitRootLogin\s+(\w+)", cfg)
+            add("Auth mot de passe SSH", bool(pw and pw.group(1).lower() == "yes"),
+                "PasswordAuthentication %s" % (pw.group(1) if pw else "defaut"))
+            add("Connexion root SSH", True, "PermitRootLogin %s" % (root.group(1) if root else "defaut"))
+        except OSError as exc:
+            add("Configuration SSH", False, str(exc))
+    if not store.NO_RESTART and os.name != "nt":
+        for svc, label in (("fail2ban", "Fail2ban"), ("ufw", "UFW")):
+            r = xray_core._run(["systemctl", "is-active", svc], timeout=8)
+            st = (r.stdout or "").strip()
+            add(label, st == "active", "%s: %s" % (svc, st or "absent"))
+        r = xray_core._run(["ss", "-lnt"], timeout=8)
+        lines = (r.stdout or "").splitlines()
+        panel_ok = any("127.0.0.1:8787" in l for l in lines)
+        add("Panel sur 127.0.0.1 uniquement", panel_ok, "Ecoute locale 127.0.0.1:8787")
+        public_http = any((":80 " in l or ":443 " in l) and "0.0.0.0" in l for l in lines)
+        add("Nginx public 80/443", public_http, "Reverse proxy HTTPS actif" if public_http else "non detecte")
+    return True, {"checks": checks}
+
+
+def installation_info(actor):
+    _require(actor, "*")
+    import update_core
+    paths = {"/opt/continent/console.py": os.path.exists("/opt/continent/console.py"),
+             "/opt/continent/lib/continent_core.py": os.path.exists("/opt/continent/lib/continent_core.py"),
+             "/opt/continent_panel/continentpanel.py": os.path.exists("/opt/continent_panel/continentpanel.py"),
+             "/etc/continent_bot/continentbot.py": os.path.exists("/etc/continent_bot/continentbot.py"),
+             "/etc/continent/continent.db": os.path.exists(store.DB_PATH),
+             "/etc/xray/config.json": os.path.exists(store.XRAY_CONFIG),
+             "/etc/nginx/nginx.conf": os.path.exists(store.NGINX_CONF)}
+    try:
+        import xray_core as _xr
+        rr = _xr._run(["/usr/local/bin/xray", "version"], timeout=8)
+        xray_version = (rr.stdout or rr.stderr or "").splitlines()[0] if (rr.stdout or rr.stderr) else "absent"
+    except Exception:
+        xray_version = "absent"
+    return True, {"installed_version": update_core.installed_version(),
+                  "xray_version": xray_version, "python": __import__("sys").version.split()[0],
+                  "domain": sync_domain_setting(), "paths": paths,
+                  "console": "/opt/continent/console.py", "panel": "/opt/continent_panel/continentpanel.py",
+                  "bot": "/etc/continent_bot/continentbot.py", "data_dir": store.DATA_DIR,
+                  "repo": update_core.server_host()}
+
+
+def update_status(actor, fetch=True):
+    _require(actor, "*")
+    import update_core
+    return True, update_core.status(fetch=fetch)
+
+
+def license_status(actor, force=False, allow_remote=True):
+    _require(actor, "*")
+    import license_core
+    if force:
+        res = license_core.check(force_remote=True)
+        audit(actor["username"], actor["role"], "license_check", res.get("status", ""),
+              "ok" if res.get("valid") else "echec", res.get("message", "")[:200])
+        return True, res
+    if allow_remote:
+        res = license_core.cached_status()
+    else:
+        res = license_core.cached_status(max_age=10 ** 9)
+    return bool(res.get("valid")), res
+
+
+def bot_config_status(actor):
+    _require(actor, "*")
+    path = os.path.join(store.BOT_DIR, "config.json")
+    info = {"configured": False, "super_admin": None, "token_present": False,
+            "service": "inconnu", "config_path": path}
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            info["configured"] = bool(cfg.get("bot_token"))
+            info["super_admin"] = cfg.get("super_admin")
+            info["token_present"] = bool(cfg.get("bot_token"))
+        except Exception as exc:
+            info["error"] = str(exc)
+    if not store.NO_RESTART and os.name != "nt":
+        r = xray_core._run(["systemctl", "is-active", "continentbot"], timeout=8)
+        info["service"] = (r.stdout or "").strip() or "inconnu"
+    return True, info
 
 
 # ---------------------------------------------------------------------------
@@ -1438,6 +1903,7 @@ def conv_close(actor, conv_id):
 
 def conv_can_send(actor, conv_id):
     """Verifie qu'une conversation est ouverte avant tout envoi administrateur."""
+    _require(actor, "telegram.message")
     c = store.query_one("SELECT * FROM conversations WHERE id=?", (int(conv_id),))
     if not c:
         return False, "Conversation introuvable."

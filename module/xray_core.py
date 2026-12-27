@@ -108,7 +108,19 @@ def apply(check=True):
     errs = xray_conf.validate_xray_doc(doc)
     if errs:
         return False, "Configuration Xray invalide: " + "; ".join(errs)
-    tmp = store.XRAY_CONFIG + ".tmp"
+    # Routes nginx des configurations partageant 80/443 (ecrites avant le test
+    # Xray pour que nginx/panel restent disponibles meme si Xray echoue).
+    try:
+        routes = render_nginx_routes(configs)
+        os.makedirs(os.path.dirname(store.NGINX_ROUTES) or ".", exist_ok=True)
+        routes_tmp = store.NGINX_ROUTES + ".new"
+        with open(routes_tmp, "w", encoding="utf-8") as f:
+            f.write(routes)
+        os.replace(routes_tmp, store.NGINX_ROUTES)
+    except Exception:
+        pass
+    # Xray 26+ detecte le format par l'extension : le fichier de test doit finir par .json.
+    tmp = store.XRAY_CONFIG + ".new.json"
     os.makedirs(os.path.dirname(store.XRAY_CONFIG) or ".", exist_ok=True)
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(doc, f, indent=2)
@@ -122,19 +134,16 @@ def apply(check=True):
                 pass
             return False, "Test Xray refuse: " + (res.stderr or res.stdout).strip()[:300]
     os.replace(tmp, store.XRAY_CONFIG)
-    # Routes nginx des configurations partageant 80/443.
-    try:
-        routes = render_nginx_routes(configs)
-        os.makedirs(os.path.dirname(store.NGINX_ROUTES) or ".", exist_ok=True)
-        with open(store.NGINX_ROUTES, "w", encoding="utf-8") as f:
-            f.write(routes)
-    except Exception:
-        pass
     if not store.NO_RESTART:
         _run("systemctl restart xray 2>/dev/null")
         if os.path.exists("/etc/nginx/nginx.conf"):
-            nres = _run("nginx -t 2>/dev/null && systemctl reload nginx 2>/dev/null")
-            _ = nres
+            nres = _run("nginx -t 2>/dev/null")
+            if nres.returncode == 0:
+                act = _run("systemctl is-active nginx 2>/dev/null")
+                if act.returncode == 0:
+                    _run("systemctl reload nginx 2>/dev/null")
+                else:
+                    _run("systemctl start nginx 2>/dev/null")
     return True, "Configuration Xray appliquee."
 
 
@@ -143,6 +152,7 @@ def ensure_defaults():
     if store.query_one("SELECT COUNT(*) AS n FROM configs")["n"]:
         return
     legacy = []
+    _legacy_marks = {}
     try:
         with open(store.XRAY_CONFIG, "r", encoding="utf-8") as f:
             raw = f.read()
