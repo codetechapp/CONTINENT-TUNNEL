@@ -135,7 +135,8 @@ def apply(check=True):
             return False, "Test Xray refuse: " + (res.stderr or res.stdout).strip()[:300]
     os.replace(tmp, store.XRAY_CONFIG)
     if not store.NO_RESTART:
-        _run("systemctl restart xray 2>/dev/null")
+        # reset-failed evite le blocage "start-limit-hit" apres des redemarrages rapides.
+        _run("systemctl reset-failed xray 2>/dev/null; systemctl restart xray 2>/dev/null")
         if os.path.exists("/etc/nginx/nginx.conf"):
             nres = _run("nginx -t 2>/dev/null")
             if nres.returncode == 0:

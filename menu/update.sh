@@ -400,6 +400,17 @@ fi
 if [ -x /usr/local/bin/xray ]; then
     /usr/local/bin/xray run -test -config /etc/xray/config.json >/dev/null 2>&1 \
         || { err "Xray refuse la configuration."; rollback_update; }
+    if systemctl list-unit-files 2>/dev/null | grep -q '^xray.service'; then
+        if ! systemctl is-active --quiet xray; then
+            systemctl reset-failed xray >/dev/null 2>&1 || true
+            systemctl start xray >/dev/null 2>&1 || true
+            sleep 2
+        fi
+        if ! systemctl is-active --quiet xray; then
+            err "Le service Xray n'est pas actif apres mise a jour."
+            rollback_update
+        fi
+    fi
 fi
 DOMAIN=""
 [ -f /etc/xray/domain ] && DOMAIN=$(tr -d '\r\n' < /etc/xray/domain)
