@@ -42,7 +42,7 @@ def create_ssh_account(username, password, days, created_by_id=None):
     rc, out, err = _run(["useradd", "-e", expiry, "-s", "/bin/false", "-M", username])
     if rc != 0:
         return False, f"❌ Echec useradd: {err or out}"
-    rc, out, err = _run("printf '%s:%s\\n' %s %s | chpasswd" % (
+    rc, out, err = _run("printf '%%s:%%s\\n' %s %s | chpasswd" % (
         shlex.quote(username), shlex.quote(str(password))))
     if rc != 0:
         _run(["userdel", "-r", username])
@@ -124,7 +124,7 @@ def reset_ssh_password(username, password):
         return False, f"❌ Utilisateur <code>{username}</code> introuvable."
     if not _PASS_RE.match(str(password or "")):
         return False, "❌ Mot de passe invalide (4-64 caracteres ASCII)."
-    rc, out, err = _run("printf '%s:%s\\n' %s %s | chpasswd" % (
+    rc, out, err = _run("printf '%%s:%%s\\n' %s %s | chpasswd" % (
         shlex.quote(username), shlex.quote(str(password))))
     if rc != 0:
         return False, f"❌ Echec chpasswd: {err or out}"

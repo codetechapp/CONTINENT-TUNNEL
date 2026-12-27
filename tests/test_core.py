@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix="continent-test-")
@@ -461,6 +462,17 @@ class CoreTests(unittest.TestCase):
         self.assertFalse(core.zivpn_core.users["ziv1"]["active"])
         self.assertTrue(core.resume_account(root, "zivpn", "ziv1")[0])
         self.assertTrue(core.delete_account(root, "zivpn", "ziv1")[0])
+
+    def test_ssh_engine_chpasswd_format(self):
+        import ssh_core
+        cmds = []
+        with mock.patch.object(ssh_core, "_user_exists", return_value=False), \
+             mock.patch.object(ssh_core, "_run",
+                              side_effect=lambda cmd, *a, **k: (cmds.append(cmd) or (0, "", ""))), \
+             mock.patch.object(ssh_core.subprocess, "getoutput", return_value="ok"):
+            ok, res = ssh_core.create_ssh_account("fmtuser", "Pa$s1234", 2)
+        self.assertTrue(ok, res)
+        self.assertEqual(cmds[1], "printf '%s:%s\\n' fmtuser 'Pa$s1234' | chpasswd")
 
     def test_dropbear_ports(self):
         root = actor("root")
