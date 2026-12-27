@@ -251,8 +251,9 @@ officielle Xray, matrice dans `store.XRAY_MATRIX`).
 
 ## Tests locaux
 
-- `tests/test_core.py` : 15 tests (base, roles, quotas, comptes Xray/SSH,
-  configurations, PATH, ports, sauvegarde/restauration chiffree, Telegram).
+- `tests/test_core.py` : 17 tests (base, roles, quotas, comptes Xray/SSH,
+  configurations, PATH, ports, format `chpasswd`, ports du Xray du serveur
+  ignores a la restauration, sauvegarde/restauration chiffree, Telegram).
 - `tests/test_panel_api.py` : 7 tests (session, CSRF, erreurs, actions API,
   licence HTTP, certificats, mises a jour, permissions).
 - `tests/test_bot.py` : 7 tests (premiere visite, demande d'acces, creation,
@@ -268,14 +269,45 @@ officielle Xray, matrice dans `store.XRAY_MATRIX`).
   refusees, simulation auto, refus si licence invalide, CLI).
 - `bash -n` sur les scripts shell, `py_compile` sur les fichiers Python.
 
+### Validation effectuee sur un VPS reel (Ubuntu 22.04, v1.3.0)
+
+- Mise a jour reelle depuis la version precedente : sauvegarde code + base,
+  verification SHA-256 de tous les fichiers, installation, migrations, controle
+  sante (panel, HTTPS local, `nginx -t`, Xray, licence) ; rollback teste et
+  corrige (fichier `version` restaure, licence obligatoire).
+- Licence production valide, cache signe, tolerance panne source, cle inconnue
+  refusee, autre IP refusee, timers systemd `continent-auto-update` et
+  `continent-license` en succes.
+- Panel via nginx HTTPS : page, en-tetes de securite, connexion owner et
+  revendeur, 43 verifications API (comptes VMess/SSH creees puis supprimees,
+  sauvegarde chiffree, droits refuses aux revendeurs, licence, certificats).
+- Sauvegarde chiffree reelle et restauration dans un repertoire isole (base,
+  configs et domaine preserves, 0 configuration desactivee, base live intacte).
+- Terminal en PTY : `clear` reel, saisies `01`/`04`, 3 erreurs, wrappers
+  unifies, menu SSH automatique non declenche en non interactif et desactivable.
+- Services : UDP Custom repare (binaire authentique verifie SHA-256, ecoute
+  36712/udp), SlowDNS (dnstt compile, actif sur 5300/udp, cle generee),
+  Xray actif avec les 8 configurations, nginx, panel, OpenVPN, ZIVPN, etc.
+- Anciennes taches cron du projet (`re_otm` reboot, `xp_otm`) et `unset HISTFILE`
+  retires ; sauvegardes conservees dans `/var/backups/continent/`.
+
 ## Limites connues
 
 - Le bot Telegram n'a ete teste qu'avec un faux client Telegram local (aucun
-  appel reel a l'API Telegram).
-- Le rendu visuel du panel n'a pas ete controle dans un navigateur (tests HTTP
-  et validation syntaxique JavaScript uniquement).
+  appel reel a l'API Telegram, aucun token configure sur le VPS).
+- Le rendu visuel du panel n'a pas ete controle dans un navigateur (tests HTTP,
+  en-tetes, API et validation syntaxique JavaScript uniquement).
 - Les connexions clientes reelles (Xray/SSH/OpenVPN/etc.) ne sont pas testees
   par des clients tiers dans ce depot.
+- SlowDNS : le service dnstt ecoute sur 5300/udp et la redirection 53/udp est
+  en place, mais l'enregistrement DNS public `ns-<domaine>` (A/NS) doit etre
+  configure chez le fournisseur DNS du domaine (ex. Cloudflare) pour que les
+  clients resolvent le tunnel DNS.
+- Sur le VPS audite, `ufw` etait inactif (regles iptables du projet et fail2ban
+  actifs) : l'etat existant n'a pas ete modifie pour eviter tout verrouillage.
+- La cle privee de signature des licences reste hors du depot et n'est pas
+  stockee sur le VPS ; la signature d'une nouvelle licence se fait depuis un
+  poste d'administration avec `license/sign.py`.
 - Non implementes dans le backend unifie : TUN, Hysteria 1, IKEv2/IPsec, L2TP,
   PPTP, SSTP, OpenConnect. OpenVPN, SlowDNS, ZIVPN et UDP Custom sont installes
   par les scripts moteurs et presents dans la carte des ports.
