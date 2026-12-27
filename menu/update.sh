@@ -75,6 +75,9 @@ rollback_update() {
     echo ""
     echo "[!] Echec de la mise a jour : retour a la version precedente."
     if [ -f "$CODE_BK" ]; then
+        if ! tar tzf "$CODE_BK" 2>/dev/null | grep -qx 'opt/continent/VERSION'; then
+            rm -f /opt/continent/VERSION
+        fi
         tar xzf "$CODE_BK" -C / 2>/dev/null && echo "[*] Code precedent restaure."
     fi
     if [ -n "$PRE_BACKUP" ] && [ -f "$PRE_BACKUP" ] && [ -f "$CLI" ]; then
@@ -212,7 +215,7 @@ fi
 # 3. Sauvegarde du code et de la base avant toute modification.
 mkdir -p "$BACKUP_DIR"
 FILES_ARR=()
-for p in opt/continent opt/continent_panel etc/continent_bot etc/continent etc/nginx/nginx.conf \
+for p in opt/continent opt/continent_panel etc/continent_bot etc/continent etc/version etc/nginx/nginx.conf \
          etc/profile.d/continent-menu.sh usr/local/bin/ssl_renew.sh usr/local/bin/xray-preprocess.sh \
          etc/systemd/system/continent-auto-update.service etc/systemd/system/continent-auto-update.timer \
          etc/systemd/system/continent-license.service etc/systemd/system/continent-license.timer; do
@@ -408,7 +411,7 @@ if [ -n "$DOMAIN" ]; then
     fi
 fi
 if [ -f "$LIB/license_core.py" ]; then
-    python3 - <<'PY' >/dev/null 2>&1 || { err "Licence absente ou invalide apres mise a jour."; rollback_update; }
+    python3 - <<'PY' >/dev/null 2>&1         || { err "Licence absente ou invalide apres mise a jour (activer la licence avant la mise a jour)."; rollback_update; }
 import sys
 
 sys.path.insert(0, "/opt/continent/lib")
