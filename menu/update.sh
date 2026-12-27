@@ -65,6 +65,21 @@ for module in __init__ system_core ssh_core admin_core xray_core zivpn_core; do
     fi
 done
 
+# Mise à jour du panel web
+echo -e "${LN}┃${NC} [*] Update web panel, please wait ..."
+mkdir -p /opt/continent_panel/modules
+if wget -q -O /opt/continent_panel/continentpanel.py "${SERVER_HOST}/menu/continentpanel.py" && chmod +x /opt/continent_panel/continentpanel.py; then
+    for module in __init__ system_core ssh_core admin_core xray_core zivpn_core; do
+        wget -q -O "/opt/continent_panel/modules/${module}.py" "${SERVER_HOST}/module/${module}.py"
+    done
+    systemctl restart continentpanel >/dev/null 2>&1
+    echo -e "${LN}┃${NC}     ✅ Panel updated"
+    ((success++))
+else
+    echo -e "${LN}┃${NC}     ❌ Panel failed"
+    ((failed++))
+fi
+
 # Mise à jour du désinstallateur
 echo -e "${LN}┃${NC} [*] Update uninstaller, please wait ..."
 if wget -q -O /usr/local/sbin/uninstall "${SERVER_HOST}/menu/uninstall.sh"; then

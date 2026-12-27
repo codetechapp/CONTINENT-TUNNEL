@@ -28,7 +28,7 @@ fi
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${GR}[*] Stopping services...${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-for svc in ppsbot xray nginx dropbear stunnel5 proxy edu runn squid openvpn ohp zivpn dnstt udp-custom badvpn@7100 badvpn@7200 badvpn@7300; do
+for svc in continentpanel continentbot xray nginx dropbear stunnel5 proxy edu runn squid openvpn ohp zivpn dnstt udp-custom badvpn@7100 badvpn@7200 badvpn@7300; do
     systemctl stop "$svc" 2>/dev/null
     systemctl disable "$svc" 2>/dev/null
 done
@@ -36,14 +36,16 @@ done
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${GR}[*] Removing menu commands...${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-for script in dns zivpn expiry domain iptools menu socks ssh status trojan vless vmess netguard port log pps_bot_panel update uninstall; do
+for script in dns zivpn expiry domain iptools menu socks ssh status trojan vless vmess netguard port log continent_bot_panel update uninstall; do
     rm -f "/usr/local/sbin/${script}"
 done
 
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${GR}[*] Removing Telegram bot...${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-rm -rf /etc/pps_bot
+rm -rf /etc/continent_bot /opt/continent_panel /etc/continent_panel
+rm -f /etc/systemd/system/continentbot.service /etc/systemd/system/continentpanel.service /etc/systemd/system/continentbot.service.d/override.conf
+rm -f /etc/continent/repo.conf
 
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${GR}[*] Removing configuration files...${NC}"

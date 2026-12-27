@@ -373,6 +373,41 @@ grep -q "net.ipv4.tcp_congestion_control" /etc/sysctl.conf || echo "net.ipv4.tcp
 sysctl -p
 }
 
+install_panel() {
+echo "[INFO] Installing CONTINENT TUNNEL web panel..."
+mkdir -p /opt/continent_panel/modules
+wget -q -O /opt/continent_panel/continentpanel.py "${SERVER_HOST}/menu/continentpanel.py" || { echo "[ERROR] Panel download failed"; return 1; }
+for module in __init__ system_core ssh_core admin_core xray_core zivpn_core; do
+wget -q -O "/opt/continent_panel/modules/${module}.py" "${SERVER_HOST}/module/${module}.py"
+done
+CREDS=$(python3 /opt/continent_panel/continentpanel.py --init 2>/dev/null)
+if [ -n "$CREDS" ]; then echo "$CREDS" > /opt/continent_panel/credentials.txt; chmod 600 /opt/continent_panel/credentials.txt; fi
+chmod 700 /opt/continent_panel
+cat > /etc/systemd/system/continentpanel.service << 'EOF'
+[Unit]
+Description=CONTINENT TUNNEL Web Panel
+After=network.target
+
+[Service]
+User=root
+ExecStart=/usr/bin/python3 /opt/continent_panel/continentpanel.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now continentpanel >/dev/null 2>&1
+systemctl restart continentpanel >/dev/null 2>&1
+if [ -f /opt/continent_panel/credentials.txt ]; then
+echo "[INFO] Panel URL: https://$(cat /etc/xray/domain 2>/dev/null)/panel/"
+echo "[INFO] Identifiants enregistres dans /opt/continent_panel/credentials.txt"
+fi
+}
+
 main() {
 check_root_virt
 check_os
@@ -386,6 +421,7 @@ run_scripts
 install_menu
 install_continent_bot
 install_modules
+install_panel
 install_uninstaller
 setup_profile
 setup_autoreboot

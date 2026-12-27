@@ -157,21 +157,6 @@ systemctl restart stunnel5
 rm -rf /root/stunnel-5.77
 rm /root/stunnel-5.77.tar.gz
 }
-install_ddos_deflate() {
-apt-get install -y cron
-if [ -d '/usr/local/ddos' ]; then
-echo "Please uninstall previous version first"
-return
-fi
-mkdir -p /usr/local/ddos
-wget -q -O /usr/local/ddos/ddos.conf http://www.inetbase.com/scripts/ddos/ddos.conf
-wget -q -O /usr/local/ddos/LICENSE http://www.inetbase.com/scripts/ddos/LICENSE
-wget -q -O /usr/local/ddos/ignore.ip.list http://www.inetbase.com/scripts/ddos/ignore.ip.list
-wget -q -O /usr/local/ddos/ddos.sh http://www.inetbase.com/scripts/ddos/ddos.sh
-chmod 0755 /usr/local/ddos/ddos.sh
-ln -sf /usr/local/ddos/ddos.sh /usr/local/sbin/ddos
-/usr/local/ddos/ddos.sh --cron > /dev/null 2>&1
-}
 setup_firewall() {
 apt-get install -y iptables-persistent
 for t in "get_peers" "announce_peer" "find_node" "BitTorrent" "BitTorrent protocol" "peer_id=" ".torrent" "announce.php?passkey=" "torrent" "announce" "info_hash"; do
@@ -257,7 +242,6 @@ setup_web_directories
 install_badvpn
 configure_ssh_dropbear
 configure_stunnel
-install_ddos_deflate
 setup_firewall
 setup_cronjobs
 cleanup_system
