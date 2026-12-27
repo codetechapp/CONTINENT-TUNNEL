@@ -2,8 +2,8 @@
 [ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
 export SERVER_HOST
 clear
-export LN='\e[34m'
-export BG='\e[44m'
+export LN='\e[38;5;39m'
+export BG='\e[48;5;24m'
 export NC='\e[0m'
 export GR='\e[32m'
 export RD='\e[31m'

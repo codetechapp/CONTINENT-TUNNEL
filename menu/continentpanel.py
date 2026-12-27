@@ -37,6 +37,7 @@ ALL_PROTOS = ("ssh", "zivpn") + XRAY_PROTOS
 USER_RE = re.compile(r"^[A-Za-z0-9_]{2,32}$")
 PW_RE = re.compile(r"^[\x21-\x7e]{4,64}$")
 
+_DUMMY_HASH = None
 _lock = threading.Lock()
 _sessions = {}
 _fails = {}
@@ -96,7 +97,16 @@ def get_session(token):
         if s["exp"] < time.time():
             del _sessions[token]
             return None
-        return dict(s)
+        out = dict(s)
+    try:
+        u = load_cfg()["users"].get(out["user"])
+    except Exception:
+        return None
+    if not u:
+        drop_session(token)
+        return None
+    out["role"] = u.get("role", "reseller")
+    return out
 
 
 def drop_session(token):
@@ -255,6 +265,9 @@ def do_action(sess, action, data):
                 return False, "Il faut garder au moins un propriétaire."
             del cfg["users"][username]
             save_cfg(cfg)
+            with _lock:
+                for t in [k for k, v in _sessions.items() if v["user"] == username]:
+                    del _sessions[t]
             return True, "Utilisateur supprimé."
     return False, "Action inconnue."
 
@@ -263,16 +276,25 @@ PAGE = """<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CONTINENT TUNNEL - Panel</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0}
-header{background:#1e293b;padding:12px 20px;display:flex;justify-content:space-between;align-items:center}
+:root{--deep:#04263d;--sea:#07314d;--wave:#0a4a6e;--line:#14739f;--foam:#7dd3fc;--text:#e6f6ff;--accent:#0ea5e9;--danger:#dc2626}
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;background:linear-gradient(160deg,#021a2c 0%,#04263d 45%,#06395a 100%);background-attachment:fixed;color:#e6f6ff;margin:0;min-height:100vh}
+header{background:linear-gradient(90deg,#063a5c,#0a5680);padding:14px 20px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #14739f;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+header b{color:#bae6fd;letter-spacing:.5px}
 main{max-width:1000px;margin:20px auto;padding:0 12px}
-input,select,button{padding:7px;margin:3px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#e2e8f0}
-button{background:#2563eb;border:0;cursor:pointer}
+input,select,button{padding:8px 10px;margin:3px;border-radius:8px;border:1px solid #1a7fae;background:#062b44;color:#e6f6ff;font-size:14px}
+input:focus,select:focus{outline:2px solid #38bdf8;outline-offset:0}
+button{background:#0284c7;border:0;cursor:pointer;font-weight:600;transition:background .15s}
+button:hover{background:#0ea5e9}
 button.del{background:#b91c1c}
+button.del:hover{background:#dc2626}
 table{width:100%;border-collapse:collapse;margin-top:10px}
-td,th{border-bottom:1px solid #334155;padding:6px;text-align:left;font-size:14px}
-pre{background:#1e293b;padding:10px;border-radius:6px;white-space:pre-wrap}
-.card{background:#1e293b;padding:14px;border-radius:10px;margin:10px 0}
+td,th{border-bottom:1px solid #0f5f8a;padding:7px 6px;text-align:left;font-size:14px}
+th{color:#7dd3fc;font-weight:600}
+pre{background:#052a43;border:1px solid #0f5f8a;padding:10px;border-radius:8px;white-space:pre-wrap;color:#cfefff}
+.card{background:#07314d;padding:16px;border-radius:12px;margin:12px 0;border:1px solid #0f5f8a;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.card b{color:#7dd3fc}
+h3{color:#bae6fd;margin-top:0}
 </style></head><body>
 <header><b>&#12308;&#12309; CONTINENT TUNNEL Panel</b><span id="who"></span></header>
 <main>
@@ -412,6 +434,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         for k, v in (extra or []):
             self.send_header(k, v)
         self.end_headers()
@@ -435,12 +458,16 @@ class Handler(BaseHTTPRequestHandler):
         if n < 0 or n > 65536:
             return None
         try:
-            return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            data = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
         except Exception:
             return None
+        return data if isinstance(data, dict) else None
 
     def _ip(self):
-        return self.headers.get("X-Real-IP") or self.client_address[0]
+        peer = self.client_address[0]
+        if peer in ("127.0.0.1", "::1"):
+            return self.headers.get("X-Real-IP") or peer
+        return peer
 
     def do_GET(self):
         path = self.path.split("?")[0]
@@ -472,7 +499,14 @@ class Handler(BaseHTTPRequestHandler):
             password = str(data.get("password", ""))
             cfg = load_cfg()
             u = cfg["users"].get(username)
-            if not u or not verify_password(password, u.get("pw", "")):
+            if not u:
+                global _DUMMY_HASH
+                if _DUMMY_HASH is None:
+                    _DUMMY_HASH = hash_password(secrets.token_hex(12))
+                verify_password(password, _DUMMY_HASH)
+                note_fail(ip)
+                return self._send(401, {"ok": False, "error": "Identifiants incorrects."})
+            if not verify_password(password, u.get("pw", "")):
                 note_fail(ip)
                 return self._send(401, {"ok": False, "error": "Identifiants incorrects."})
             clear_fails(ip)

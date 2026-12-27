@@ -261,8 +261,8 @@ def _create_socks(username, days):
     subprocess.run("systemctl restart xray 2>/dev/null", shell=True)
 
     raw_b64   = base64.b64encode(f"{cipher}:{new_uuid}".encode()).decode()
-    link_tls  = f"ss://{raw_b64}@{domain}:443?path=ss-ws&security=tls&host={domain}&type=ws&sni={domain}#{username}"
-    link_ntls = f"ss://{raw_b64}@{domain}:80?path=ss-ws&security=none&host={domain}&type=ws#{username}"
+    link_tls  = f"ss://{raw_b64}@{domain}:443?path=/ssws&security=tls&host={domain}&type=ws&sni={domain}#{username}"
+    link_ntls = f"ss://{raw_b64}@{domain}:80?path=/ssws&security=none&host={domain}&type=ws#{username}"
     link_grpc = f"ss://{raw_b64}@{domain}:443?mode=gun&security=tls&type=grpc&serviceName=ss-grpc&sni={domain}#{username}"
 
     return True, (
@@ -276,7 +276,7 @@ def _create_socks(username, days):
         f"┃ Port TLS    : 443\n"
         f"┃ Port NonTLS : 80\n"
         f"┃ Port gRPC   : 443\n"
-        f"┃ Path        : /ss-ws\n"
+        f"┃ Path        : /ssws\n"
         f"┃ ServiceName : ss-grpc\n"
         f"●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●\n"
         f"┃ TLS  :\n┃ {link_tls}\n┃\n"

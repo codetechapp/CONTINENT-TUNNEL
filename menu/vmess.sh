@@ -1,7 +1,7 @@
 #!/bin/bash
 clear
-readonly LN='\e[34m'
-readonly BG='\e[44m'
+readonly LN='\e[38;5;39m'
+readonly BG='\e[48;5;24m'
 readonly NC='\e[0m'
 readonly GR='\e[32m'
 readonly RD='\e[31m'

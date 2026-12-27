@@ -1,7 +1,7 @@
 #!/bin/bash
 clear
-export LN='\e[34m'
-export BG='\e[44m'
+export LN='\e[38;5;39m'
+export BG='\e[48;5;24m'
 export NC='\e[0m'
 export GR='\e[32m'
 export RD='\e[31m'
@@ -66,15 +66,15 @@ echo -e "${LN}┃${NC} Host/IP     : $MYIP"
 echo -e "${LN}┃${NC} Domain      : $DOMAIN"
 echo -e "${LN}┃${NC} NS Domain   : $DNS"
 echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●${NC}"
-echo -e "${LN}┃${NC} OpenSSH      : 8880"
-echo -e "${LN}┃${NC} Dropbear     : 109, 8880"
-echo -e "${LN}┃${NC} Stunnel      : 447, 777"
-echo -e "${LN}┃${NC} WS NTLS      : 8880"
-echo -e "${LN}┃${NC} WS TLS       : 8880"
-echo -e "${LN}┃${NC} UDPGW        : 7100–7900"
+echo -e "${LN}┃${NC} OpenSSH      : 22"
+echo -e "${LN}┃${NC} Dropbear     : 109, 143"
+echo -e "${LN}┃${NC} Stunnel      : 447, 777, 442"
+echo -e "${LN}┃${NC} WS NTLS      : 80"
+echo -e "${LN}┃${NC} WS TLS       : 443"
+echo -e "${LN}┃${NC} UDPGW        : 7100, 7200, 7300"
 echo -e "${LN}┃${NC} Squid        : 3128, 8080"
-echo -e "${LN}┃${NC} OpenVPN      : TCP 1194, SSL 2200, OHP 8000"
-echo -e "${LN}┃${NC} Slow DNS     : 22,53,5300,80,443"
+echo -e "${LN}┃${NC} OpenVPN      : TCP 1194, UDP 2200, OHP 8000"
+echo -e "${LN}┃${NC} Slow DNS     : UDP 53 -> 5300, target 22"
 echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo -e "${LN}┃${NC} UDP Custom"
 echo -e "${LN}┃${NC} $DOMAIN:1-65535@$Login:$Pass"
@@ -83,7 +83,7 @@ echo -e "${LN}┃${NC} Slow DNS"
 echo -e "${LN}┃${NC} PUB : ${PUB}"
 echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo -e "${LN}┃${NC} OpenVPN File"
-echo -e "${LN}┃${NC} Download     : https://$DOMAIN:2081"
+echo -e "${LN}┃${NC} Download     : https://$DOMAIN/public/"
 echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo -e "${LN}┃${NC} Payload"
 echo -e "${LN}┃${NC} GET / HTTP/1.1[crlf]Host: $DOMAIN[crlf]Upgrade: websocket[crlf][crlf]"

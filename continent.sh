@@ -1,7 +1,7 @@
  #!/bin/bash
 clear
-export LN='\e[34m'
-export BG='\e[44m'
+export LN='\e[38;5;39m'
+export BG='\e[48;5;24m'
 export NC='\e[0m'
 export GR='\e[32m'
 export RD='\e[31m'
@@ -308,7 +308,7 @@ restart_services() {
 echo "[*] Enabling and restarting all system services..."
 SERVICES=(
 ssh dropbear stunnel5 cron nginx vnstat fail2ban
-proxy edu xray runn squid openvpn ohp zivpn dnstt udp-custom
+proxy xray runn squid openvpn ohp zivpn dnstt udp-custom
 )
 for svc in "${SERVICES[@]}"; do
 if systemctl list-unit-files | grep -q "^$svc.service"; then

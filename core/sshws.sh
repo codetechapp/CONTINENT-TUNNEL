@@ -67,15 +67,13 @@ apt-get update -y
 apt-get install -y dropbear
 grep -q "^PasswordAuthentication yes" /etc/ssh/sshd_config || \
 sed -i 's/^PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
-for port in 500 40000 81 51443 58080 666; do
-grep -q "^Port $port" /etc/ssh/sshd_config || \
-echo "Port $port" >> /etc/ssh/sshd_config
-done
+sed -i '/^Port /d' /etc/ssh/sshd_config
+grep -q '^Port 22$' /etc/ssh/sshd_config || echo 'Port 22' >> /etc/ssh/sshd_config
 systemctl restart ssh
 cat > /etc/default/dropbear << END
 NO_START=0
-DROPBEAR_PORT=111
-DROPBEAR_EXTRA_ARGS="-p 109 -p 69 -p 222 -p 22"
+DROPBEAR_PORT=109
+DROPBEAR_EXTRA_ARGS="-p 143"
 DROPBEAR_BANNER="/etc/issue.net"
 DROPBEAR_RECEIVE_WINDOW=65536
 END
@@ -212,16 +210,11 @@ wget -qO /usr/bin/ws-com "$SERVER_HOST/module/ws-com"
 chmod +x /usr/bin/ws-com
 wget -qO /usr/bin/config.yaml "$SERVER_HOST/module/config.yaml"
 wget -qO /etc/systemd/system/proxy.service "$SERVER_HOST/module/proxy.service"
-wget -qO /usr/bin/ws "$SERVER_HOST/module/ws.py"
-chmod +x /usr/bin/ws
-wget -qO /etc/systemd/system/edu.service "$SERVER_HOST/module/edu.service"
 }
 enable_start_ws_services() {
 echo "[INFO] Enabling and starting WebSocket services..."
-for service in proxy edu; do
-systemctl enable "${service}.service"
-systemctl restart "${service}.service"
-done
+systemctl enable proxy.service
+systemctl restart proxy.service
 }
 mainws() {
 install_depsws

@@ -2,8 +2,8 @@
 # CONTINENT TUNNEL Telegram Bot Panel - Méthode fiable (systemd)
 
 clear
-LN='\e[34m'
-BG='\e[44m'
+LN='\e[38;5;39m'
+BG='\e[48;5;24m'
 NC='\e[0m'
 GR='\e[32m'
 RD='\e[31m'

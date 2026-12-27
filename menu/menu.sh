@@ -3,8 +3,8 @@ MYIP=$(curl -sS ipv4.icanhazip.com)
 [ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
 export SERVER_HOST
 clear
-LN='\e[34m'
-BG='\e[44m'
+LN='\e[38;5;39m'
+BG='\e[48;5;24m'
 NC='\e[0m'
 GR='\e[32m'
 RD='\e[31m'
@@ -49,7 +49,7 @@ else
 status_xray="${RD}RUN${NC}"
 fi
 
-if systemctl is-active --quiet proxy && systemctl is-active --quiet edu; then
+if systemctl is-active --quiet proxy; then
 status_ws="${GR}RUN${NC}"
 else
 status_ws="${RD}RUN${NC}"

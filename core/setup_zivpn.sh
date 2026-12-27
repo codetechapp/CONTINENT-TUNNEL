@@ -4,7 +4,7 @@ RED='\033[31m'
 GREEN='\033[32m'
 BLUE='\033[34m'
 NC='\033[0m'
-LN='\e[34m'
+LN='\e[38;5;39m'
 [ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
 export SERVER_HOST
 update_system() {
@@ -64,7 +64,7 @@ configure_firewall() {
 echo -e "${BLUE}Configuring firewall rules...${NC}"
 local iface
 iface=$(ip -4 route ls | grep default | grep -Po '(?<=dev )(\S+)' | head -1)
-iptables -t nat -A PREROUTING -i "$iface" -p udp --dport 6000:19999 -j DNAT --to-destination :5667
+iptables -t nat -C PREROUTING -i "$iface" -p udp --dport 5660:5670 -j DNAT --to-destination :5667 2>/dev/null || \niptables -t nat -A PREROUTING -i "$iface" -p udp --dport 5660:5670 -j DNAT --to-destination :5667
 }
 touchfile() {
 touch /etc/zivpn/user.txt

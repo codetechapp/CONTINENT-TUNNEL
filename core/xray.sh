@@ -99,6 +99,8 @@ wget -q -O /etc/xray/config.json "${SERVER_HOST}/module/config.json"
 chmod 644 /etc/xray/config.json
 chown root:root /etc/xray/config.json
 wget -q -O /etc/systemd/system/xray.service "${SERVER_HOST}/module/xray.service"
+wget -q -O /usr/local/bin/xray-preprocess.sh "${SERVER_HOST}/module/xray_preprocess.sh"
+chmod 755 /usr/local/bin/xray-preprocess.sh
 wget -q -O /etc/systemd/system/runn.service "${SERVER_HOST}/module/runn.service"
 systemctl daemon-reload
 rm -rf /etc/systemd/system/xray.service.d /etc/systemd/system/xray@.service
@@ -111,8 +113,6 @@ wget -q -O /etc/nginx/nginx.conf "${SERVER_HOST}/module/nginx.conf"
 sleep 3
 domain=$(cat /etc/xray/domain)
 sed -i "s/server_name \*\.xxxxxx;/server_name *.$domain;/" /etc/nginx/nginx.conf
-sed -i "s/server_name xxxxxx;/server_name $domain;/" /etc/nginx/nginx.conf
-sed -i "s#https://xxxxxx:86/#https://$domain:86/#" /etc/nginx/nginx.conf
 chmod 644 /etc/nginx/nginx.conf
 chown root:root /etc/nginx/nginx.conf
 systemctl daemon-reload

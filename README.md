@@ -8,46 +8,46 @@ This script is provided free of charge and may be used without a license or doma
 
 ## Default Ports
 
-| Service  | Transport |   TLS       |   NTLS      |
-|----------|-----------|-------------|-------------|
-| VLESS    | gRPC      | 443         | -           |
-| VLESS    | WebSocket | 443         | 80          |
-| VMESS    | gRPC      | 443         | -           |
-| VMESS    | WebSocket | 443         | 80          |
-| Trojan   | gRPC      | 443         | -           |
-| Trojan   | WebSocket | 443         | 80          |
-| SOCKS    | gRPC      | 443         | -           |
-| SOCKS    | WebSocket | 443         | 80          |
-| SSH      | WebSocket | 8880         | 8880          |
-SSH      | Dropbear | 109         | 8880         |
-| SQUID    | -         | 3128, 8080  | -           |
-| OpenVPN  | TCP/UDP   | 1194        | 2200        |
-| OHP      | TCP       | -           | 8000        |
-| ZIVPN    | UDP       | 5667        | 5667        |
-| SLDNS    | -         | ALL PORT    | ALL PORT    |
+### SSH reel (natif)
+| Service  | Port | Note |
+|----------|------|------|
+| OpenSSH  | 22   | SSH natif uniquement (pas de WS) |
+| Dropbear | 109, 143 | SSH natif |
+| Stunnel5 | 447, 777, 442 | TLS -> 109, TLS -> 22, TLS -> 1194 (OVPN) |
 
+### Partage du port 443 / 80 (nginx, TLS par chemin)
+| Service | Transport | Chemin | Backend local |
+|---------|-----------|--------|---------------|
+| SSH WS / WSS | WebSocket | `/` | 127.0.0.1:2080 -> 127.0.0.1:109 |
+| VLESS | WebSocket | `/vless` | 127.0.0.1:14016 |
+| VMESS | WebSocket | `/vmess` | 127.0.0.1:23456 |
+| Trojan | WebSocket | `/trws` | 127.0.0.1:25432 |
+| SOCKS / SS | WebSocket | `/ssws` | 127.0.0.1:30300 |
+| VLESS | gRPC | `/vless-grpc` | 127.0.0.1:24456 |
+| VMESS | gRPC | `/vmess-grpc` | 127.0.0.1:31234 |
+| Trojan | gRPC | `/trojan-grpc` | 127.0.0.1:33456 |
+| SOCKS / SS | gRPC | `/ss-grpc` | 127.0.0.1:30310 |
+| Panel web | HTTPS | `/panel/` | 127.0.0.1:8787 |
+| Fichiers OVPN | HTTPS | `/public/` | /home/vps/public_html/ |
 
-## Custom path or NO path info 
-- Allow configuration of custom paths or no path only for the following ports:
-  
-| Protocol | Type | Port |     Custom Path    |   Multi-Path Support   |
-| -------- | ---- | ---- | ------------------ | -----------------------|
-| VMESS    | TLS  | 2083 | / or `/<anytext>`  |  ✅ Yes `/<any>/<any>`   |
-| VMESS    | NTLS | 2082 | / or `/<anytext>`  |  ✅ Yes `/<any>/<any>`   |
-| VLESS    | TLS  | 2087 | / or `/<anytext>`  |  ✅ Yes `/<any>/<any>`   |
-| VLESS    | NTLS | 2086 | / or `/<anytext>`  |  ✅ Yes `/<any>/<any>`   |
+- Le 443 public est tenu par nginx seul. Xray ecoute uniquement en local (127.0.0.1).
+- `/panel` redirige vers `/panel/`. Le panel n'est jamais expose en HTTP.
+- TLS sur 443, non-TLS sur 80 (memes chemins).
 
-## Protocols & Multi-Path Support (WebSocket TLS & Non-TLS)
+### Autres services
+| Service | Port |
+|---------|------|
+| OpenVPN TCP / UDP | 1194 / 2200 |
+| OHP | 8000 |
+| Squid Proxy | 3128, 8080 |
+| SlowDNS | 53/udp -> 5300 -> 22 |
+| ZIVPN UDP | 5667 (5660-5670 rediriges) |
+| UDP Custom | 36712 |
+| BadVPN UDP | 7100, 7200, 7300 |
+| DNS | 443 |
 
-| Protocol       | Example Path       | Port TLS/NTLS  |   Multi-Path Support    |
-|----------------|--------------------|----------------|-------------------------|
-| **VMess (WS)** |      `/vmess`      |   443/80       | ⚠️ Partial (some port) |
-| **VLESS (WS)** |      `/vless`      |   443/80       | ⚠️ Partial (some port) |
-| **Trojan (WS)**|      `/trws`       |   443/80       | ⚠️ Partial (some port) |
-| **Socks (WS)** |      `/ssws`       |   443/80       | ⚠️ Partial (some port) |
-| **SSH (WS)**   |      `/<anypath>`  |   443/80       | ✅ Yes                 |
-
-
+## Scripts
+- Tous les scripts `.sh` du depot sont en clair (pas d'obfuscation, pas de `eval`), sauf `menu/expiry.sh`, `menu/trojan.sh` et `menu/domain.sh` qui restent obfusques.
 
 ## Info:  
 - ✅ All working: The tunnel works fully without issues.  

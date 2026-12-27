@@ -1,7 +1,7 @@
 #!/bin/bash
 clear
-export LN='\e[34m'
-export BG='\e[44m'
+export LN='\e[38;5;39m'
+export BG='\e[48;5;24m'
 export NC='\e[0m'
 export GR='\e[32m'
 export RD='\e[31m'
@@ -55,8 +55,8 @@ sed -i '/#ssgrpc$/a\#@ '"$user $exp $uuid"'\
 },{"password": "'""$uuid""'","method": "'""$cipher""'","email": "'""$user""'"' /etc/xray/config.json
 echo -n "$cipher:$uuid" | base64 -w 0 > /tmp/ss-raw
 shadowsocks_base64=$(cat /tmp/ss-raw)
-ss_tls="ss://${shadowsocks_base64}@${DOMAIN}:${tls}?path=ss-ws&security=tls&host=${DOMAIN}&type=ws&sni=${DOMAIN}#${user}"
-ss_nontls="ss://${shadowsocks_base64}@${DOMAIN}:${ntls}?path=ss-ws&security=none&host=${DOMAIN}&type=ws#${user}"
+ss_tls="ss://${shadowsocks_base64}@${DOMAIN}:${tls}?path=/ssws&security=tls&host=${DOMAIN}&type=ws&sni=${DOMAIN}#${user}"
+ss_nontls="ss://${shadowsocks_base64}@${DOMAIN}:${ntls}?path=/ssws&security=none&host=${DOMAIN}&type=ws#${user}"
 ss_grpc="ss://${shadowsocks_base64}@${DOMAIN}:${tls}?mode=gun&security=tls&type=grpc&serviceName=ss-grpc&sni=${DOMAIN}#${user}"
 systemctl restart xray > /dev/null 2>&1
 service cron restart > /dev/null 2>&1
@@ -75,7 +75,7 @@ echo -e "${LN}┃${NC} Port TLS    : ${tls}"
 echo -e "${LN}┃${NC} Port NonTLS : ${ntls}"
 echo -e "${LN}┃${NC} Port gRPC   : ${tls}"
 echo -e "${LN}┃${NC} Network     : ws / grpc"
-echo -e "${LN}┃${NC} Path        : /ss-ws"
+echo -e "${LN}┃${NC} Path        : /ssws"
 echo -e "${LN}┃${NC} ServiceName : ss-grpc"
 echo -e "${LN}●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●${NC}"
 echo -e "${LN}┃${NC} TLS  :"
@@ -194,8 +194,8 @@ fi
 UUID=$(grep -wE "^#@ $user" "/etc/xray/config.json" | awk '{print $4}' | sort -u)
 CIPHER="aes-128-gcm"
 raw_ss=$(echo -n "$CIPHER:$UUID" | base64 -w 0)
-ss_tls="ss://${raw_ss}@${DOMAIN}:${tls}?path=ss-ws&security=tls&host=${DOMAIN}&type=ws&sni=${DOMAIN}#${user}"
-ss_nontls="ss://${raw_ss}@${DOMAIN}:${ntls}?path=ss-ws&security=none&host=${DOMAIN}&type=ws#${user}"
+ss_tls="ss://${raw_ss}@${DOMAIN}:${tls}?path=/ssws&security=tls&host=${DOMAIN}&type=ws&sni=${DOMAIN}#${user}"
+ss_nontls="ss://${raw_ss}@${DOMAIN}:${ntls}?path=/ssws&security=none&host=${DOMAIN}&type=ws#${user}"
 ss_grpc="ss://${raw_ss}@${DOMAIN}:${tls}?mode=gun&security=tls&type=grpc&serviceName=ss-grpc&sni=${DOMAIN}#${user}"
 clear
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"

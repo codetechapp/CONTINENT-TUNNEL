@@ -4,7 +4,7 @@ clear
 [ -f /etc/continent/repo.conf ] && . /etc/continent/repo.conf
 export SERVER_HOST
 BACKUP_DIR=/var/backups/continent
-LN='\e[34m'
+LN='\e[38;5;39m'
 NC='\e[0m'
 GR='\e[32m'
 RD='\e[31m'

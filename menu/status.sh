@@ -1,6 +1,6 @@
 #!/bin/bash
-LN='\e[34m'
-BG='\e[44m'
+LN='\e[38;5;39m'
+BG='\e[48;5;24m'
 NC='\e[0m'
 GR='\e[32m'
 RD='\e[31m'
@@ -59,7 +59,7 @@ for svc in nginx ssh openvpn squid dropbear fail2ban cron vnstat; do
 systemctl restart $svc >/dev/null 2>&1
 echo -e "${LN}┃${NC} Restarted: $svc"
 done
-for svc in  udp-custom dnstt zivpn xray stunnel5 ohp proxy.service edu.service; do
+for svc in  udp-custom dnstt zivpn xray stunnel5 ohp proxy.service; do
 systemctl restart $svc >/dev/null 2>&1
 echo -e "${LN}┃${NC} Restarted: $svc"
 done
@@ -92,8 +92,8 @@ echo -e "${LN}┃${NC} XRAYS                      : $(cek_service xray)"
 echo -e "${LN}┃${NC} ZIVPN                      : $(cek_service zivpn)"
 echo -e "${LN}┃${NC} UDP Custom                 : $(cek_service udp-custom)"
 echo -e "${LN}┃${NC} SLOW DNS                   : $(cek_service dnstt)"
-echo -e "${LN}┃${NC} WS HTTPS                   : $(cek_service edu.service)"
-echo -e "${LN}┃${NC} WS HTTP                    : $(cek_service proxy.service)"
+echo -e "${LN}┃${NC} WS SSH (80/443)            : $(cek_service proxy.service)"
+echo -e "${LN}┃${NC} "
 echo -e "${LN}┃${NC} BadVPN UDP 7100            : $(cek_badvpn 7100)"
 echo -e "${LN}┃${NC} BadVPN UDP 7200            : $(cek_badvpn 7200)"
 echo -e "${LN}┃${NC} BadVPN UDP 7300            : $(cek_badvpn 7300)"
