@@ -76,6 +76,20 @@ SSH      | Dropbear | 109         | 8880         |
 - Active user count for Xray (VLESS, VMess, Trojan, SOCKS) not displayed correctly
 - Automatic deletion of expired accounts not working
 
+## PANEL WEB (HTTPS 443)
+
+- URL : `https://<domaine>/panel/`
+- Le panel ecoute en local sur `127.0.0.1:8787` et n'est accessible que via nginx en HTTPS (port 443).
+- Identifiants generes a l'installation : `/opt/continent_panel/credentials.txt` (chmod 600).
+- Roles : `owner` (tout gerer, y compris les utilisateurs du panel) et `reseller` (creer, renouveler, supprimer des comptes dans la limite de ses jours max).
+- Le panel utilise les memes modules que le bot Telegram (`ssh_core`, `xray_core`, `zivpn_core`, `system_core`).
+- Session : cookie `HttpOnly`, `Secure`, `SameSite=Strict`. Mots de passe stockes en PBKDF2-SHA256.
+
+## MISE A JOUR ET ROLLBACK
+
+- Mise a jour : commande `update` (sauvegarde automatique avant modification dans `/var/backups/continent/`, 5 dernieres conservees).
+- Rollback : commande `rollback` (restaure la derniere sauvegarde et redemarre les services).
+
 ## PANEL VIEW
 
 <img src="core/continent_panelview.png" alt="Panel View - CONTINENT TUNNEL" width="600" height="750">

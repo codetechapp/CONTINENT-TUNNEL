@@ -10,6 +10,14 @@ export RD='\e[31m'
 # Auto-mise à jour de update.sh lui-même
 wget -q -O /usr/local/sbin/update "${SERVER_HOST}/menu/update.sh" && chmod +x /usr/local/sbin/update
 
+# Sauvegarde avant mise a jour (rollback)
+BACKUP_DIR=/var/backups/continent
+mkdir -p "$BACKUP_DIR"
+STAMP=$(date +%Y%m%d-%H%M%S)
+tar czf "$BACKUP_DIR/backup-$STAMP.tar.gz" -C / usr/local/sbin etc/continent_bot opt/continent_panel etc/nginx/nginx.conf 2>/dev/null
+ls -1t "$BACKUP_DIR"/backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
+
+
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${BG}          UPDATE  🜲 CONTINENT TUNNEL PANEL     ${NC} ${LN}┃${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
@@ -24,7 +32,7 @@ script_list=$(wget -q -O - "${SERVER_HOST}/menu/" | grep -oE 'href="[^"]+\.sh"' 
 
 if [ -z "$script_list" ]; then
     echo -e "${LN}┃${NC}     ⚠️  Could not fetch script list, using fallback list${NC}"
-    script_list="dns domain expiry iptools menu socks ssh status trojan vless vmess netguard port log zivpn continent_bot_panel"
+    script_list="dns domain expiry iptools menu socks ssh status trojan vless vmess netguard port log zivpn continent_bot_panel rollback"
 fi
 
 for script in $script_list; do

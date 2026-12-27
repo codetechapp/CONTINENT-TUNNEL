@@ -84,7 +84,7 @@ EOF
                     echo -e "${RD}❌ Failed to download continentbot.py${NC}"
                     read -p "Press Enter to return... "
                     clear
-                    pps_bot_panel
+                    continent_bot_panel
                     return
                 fi
                 echo -e "${GR}✅ continentbot.py downloaded successfully${NC}"

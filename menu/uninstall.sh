@@ -36,7 +36,7 @@ done
 echo -e "${LN}┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓${NC}"
 echo -e "${LN}┃${NC} ${GR}[*] Removing menu commands...${NC}"
 echo -e "${LN}┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛${NC}"
-for script in dns zivpn expiry domain iptools menu socks ssh status trojan vless vmess netguard port log continent_bot_panel update uninstall; do
+for script in dns zivpn expiry domain iptools menu socks ssh status trojan vless vmess netguard port log continent_bot_panel rollback update uninstall; do
     rm -f "/usr/local/sbin/${script}"
 done
 
